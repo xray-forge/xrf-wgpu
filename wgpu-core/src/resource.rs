@@ -3625,12 +3625,44 @@ pub struct Blas {
     pub(crate) flags: wgt::AccelerationStructureFlags,
     pub(crate) update_mode: wgt::AccelerationStructureUpdateMode,
     pub(crate) built_index: RwLock<Option<NonZeroU64>>,
+    /// What its last build was laid out as, which a refit has to repeat exactly.
+    pub(crate) built_shape: Mutex<Option<BlasBuildShape>>,
     pub(crate) handle: u64,
     /// The `label` from the descriptor used to create the resource.
     pub(crate) label: String,
     pub(crate) tracking_data: TrackingData,
     pub(crate) compaction_buffer: Option<ManuallyDrop<Box<dyn hal::DynBuffer>>>,
     pub(crate) compacted_state: Mutex<BlasCompactState>,
+}
+
+/// How a build of a BLAS lays out its geometry: what Vulkan and D3D12 require an update to repeat from the build it
+/// refits (each geometry's counts, formats, first vertex, transform and flags), while its buffers and their contents may
+/// move.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BlasBuildShape {
+    Triangles(Vec<BlasTrianglesShape>),
+    Aabbs(Vec<BlasAabbsShape>),
+}
+
+/// How one triangle geometry of a BLAS build is laid out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BlasTrianglesShape {
+    pub(crate) vertex_format: wgt::VertexFormat,
+    pub(crate) first_vertex: u32,
+    pub(crate) vertex_count: u32,
+    pub(crate) vertex_stride: wgt::BufferAddress,
+    /// The index format and count, where the geometry is indexed.
+    pub(crate) indices: Option<(wgt::IndexFormat, u32)>,
+    pub(crate) is_transformed: bool,
+    pub(crate) flags: u8,
+}
+
+/// How one box geometry of a BLAS build is laid out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BlasAabbsShape {
+    pub(crate) count: u32,
+    pub(crate) stride: wgt::BufferAddress,
+    pub(crate) flags: u8,
 }
 
 impl Drop for Blas {
@@ -3696,6 +3728,7 @@ impl Blas {
             flags: desc.flags,
             update_mode: desc.update_mode,
             built_index: RwLock::new(rank::BLAS_BUILT_INDEX, None),
+            built_shape: Mutex::new(rank::BLAS_BUILT_SHAPE, None),
             handle: 0,
             label: desc.label.to_string(),
             tracking_data: TrackingData::new(device.tracker_indices.blas_s.clone()),
