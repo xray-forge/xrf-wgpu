@@ -938,7 +938,7 @@ fn invalid_instance_flags(ctx: TestingContext) {
     fail(&ctx.device, || ctx.queue.submit([encoder.finish()]), None);
 }
 
-#[gpu_test]
+#[apply(gpu_test!)]
 static BLAS_REFIT_SHRUNK: GpuTestConfiguration = GpuTestConfiguration::new()
     .parameters(
         TestParameters::default()
