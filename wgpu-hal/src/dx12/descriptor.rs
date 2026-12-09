@@ -25,7 +25,8 @@ const HEAP_SIZE_FIXED: usize = 64;
 static SERIALIZE_HEAP_RELEASES: AtomicBool = AtomicBool::new(false);
 static HEAP_LIFETIME_LOCK: RwLock<()> = RwLock::new(());
 
-/// Serializes descriptor heap releases from now on. Called when the debug layer is enabled.
+/// Serializes descriptor heap releases from now on. Called when validation, and with it the debug
+/// layer, is asked for.
 pub(super) fn serialize_heap_releases() {
     SERIALIZE_HEAP_RELEASES.store(true, Ordering::Relaxed);
 }
