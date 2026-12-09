@@ -25,6 +25,9 @@ impl crate::Instance for super::Instance {
             DeviceFactory::new(&lib_main, desc.backend_options.dx12.agility_sdk.as_ref())?;
 
         device_factory.enable_debug_layer(&lib_main, desc.flags);
+        if desc.flags.intersects(wgt::InstanceFlags::VALIDATION) {
+            super::descriptor::serialize_heap_releases();
+        }
 
         let (lib_dxgi, factory) = auxil::dxgi::factory::create_factory(desc.flags)?;
 
