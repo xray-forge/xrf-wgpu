@@ -14,8 +14,10 @@ use num_traits::real::Real as _;
 use half::f16;
 
 use super::{
-    ray::RT_NAMESPACE, sampler as sm, Error, LocationMode, Options, PipelineOptions,
-    TranslationInfo, NAMESPACE, WRAPPED_ARRAY_FIELD,
+    ray::RT_NAMESPACE,
+    read_only::{ReadOnlyArguments, ReadOnlySpace},
+    sampler as sm, Error, LocationMode, Options, PipelineOptions, TranslationInfo, NAMESPACE,
+    WRAPPED_ARRAY_FIELD,
 };
 use crate::{
     arena::{Handle, HandleSet},
@@ -876,9 +878,25 @@ pub(super) struct ExpressionContext<'a> {
     /// Whether to emit safety checks for integer division/modulo.
     emit_int_div_checks: bool,
     pub(super) ray_query_initialization_tracking: bool,
+    /// The function arguments declared as references to read-only memory.
+    read_only_arguments: &'a ReadOnlyArguments,
 }
 
 impl<'a> ExpressionContext<'a> {
+    /// The read-only memory we refer to `handle`'s value in, if we don't copy it.
+    /// See [`super::read_only`] for details.
+    pub(super) fn find_read_only_space(
+        &self,
+        handle: Handle<crate::Expression>,
+    ) -> Option<ReadOnlySpace> {
+        let origin = match self.origin {
+            FunctionOrigin::Handle(function) => Some(function),
+            FunctionOrigin::EntryPoint(_) => None,
+        };
+        self.read_only_arguments
+            .find_space(self.module, self.function, self.info, origin, handle)
+    }
+
     fn resolve_type(&self, handle: Handle<crate::Expression>) -> &'a crate::TypeInner {
         self.info[handle].ty.inner_with(&self.module.types)
     }
@@ -4049,7 +4067,10 @@ impl<W: Write> Writer<W> {
                     access: crate::StorageAccess::empty(),
                     first_time: false,
                 };
-                write!(self.out, "{ty_name}")?;
+                match context.find_read_only_space(handle) {
+                    Some(space) => write!(self.out, "{space} {ty_name}&")?,
+                    None => write!(self.out, "{ty_name}")?,
+                }
             }
             TypeResolution::Value(crate::TypeInner::Scalar(scalar)) => {
                 put_numeric_type(&mut self.out, scalar, &[])?;
@@ -7340,6 +7361,8 @@ template <typename A>
             }
         }
 
+        let read_only_arguments =
+            ReadOnlyArguments::new(module, mod_info, options.bounds_check_policies);
         let mut pass_through_globals = Vec::new();
         for (fun_handle, fun) in module.functions.iter() {
             log::trace!(
@@ -7410,14 +7433,12 @@ template <typename A>
                         || index + 1 != fun.arguments.len()
                         || needs_buffer_sizes,
                 );
-                writeln!(
-                    self.out,
-                    "{}{} {}{}",
-                    back::INDENT,
-                    param_type_name,
-                    name,
-                    separator
-                )?;
+                write!(self.out, "{}", back::INDENT)?;
+                match read_only_arguments.get(fun_handle, index as u32) {
+                    Some(space) => write!(self.out, "{space} {param_type_name}&")?,
+                    None => write!(self.out, "{param_type_name}")?,
+                }
+                writeln!(self.out, " {name}{separator}")?;
             }
             for (index, &handle) in pass_through_globals.iter().enumerate() {
                 let tyvar = TypedGlobalVariable {
@@ -7461,6 +7482,7 @@ template <typename A>
                     force_loop_bounding: options.force_loop_bounding,
                     emit_int_div_checks: options.emit_int_div_checks,
                     ray_query_initialization_tracking: options.ray_query_initialization_tracking,
+                    read_only_arguments: &read_only_arguments,
                 },
                 result_struct: None,
             };
@@ -8707,6 +8729,7 @@ template <typename A>
                     force_loop_bounding: options.force_loop_bounding,
                     emit_int_div_checks: options.emit_int_div_checks,
                     ray_query_initialization_tracking: options.ray_query_initialization_tracking,
+                    read_only_arguments: &read_only_arguments,
                 },
                 result_struct: if ep.stage == crate::ShaderStage::Task {
                     None

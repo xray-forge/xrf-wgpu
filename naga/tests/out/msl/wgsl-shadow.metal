@@ -118,7 +118,7 @@ fragment fs_mainOutput fs_main(
         }
         {
             uint _e16 = i;
-            Light light = s_lights[_e16];
+            const device Light& light = s_lights[_e16];
             uint _e19 = i;
             float _e23 = fetch_shadow(_e19, light.proj * in.world_position, t_shadow, sampler_shadow);
             metal::float3 light_dir = metal::normalize(light.pos.xyz - in.world_position.xyz);
@@ -171,7 +171,7 @@ fragment fs_main_without_storageOutput fs_main_without_storage(
         }
         {
             uint _e16 = i_1;
-            Light light_1 = u_lights.inner[_e16];
+            constant Light& light_1 = u_lights.inner[_e16];
             uint _e19 = i_1;
             float _e23 = fetch_shadow(_e19, light_1.proj * in_1.world_position, t_shadow, sampler_shadow);
             metal::float3 light_dir_1 = metal::normalize(light_1.pos.xyz - in_1.world_position.xyz);

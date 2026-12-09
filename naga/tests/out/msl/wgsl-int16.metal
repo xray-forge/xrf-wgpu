@@ -90,7 +90,7 @@ short int16_function(
     metal::short4 _e58 = input_uniform.val_i16_4_;
     metal::short4 _e61 = input_storage.val_i16_4_;
     output.val_i16_4_ = as_type<metal::short4>(static_cast<metal::ushort4>(as_type<metal::ushort4>(static_cast<metal::ushort4>(_e58)) + as_type<metal::ushort4>(static_cast<metal::ushort4>(_e61))));
-    type_12 _e67 = input_arrays.val_i16_array_2_;
+    const device type_12& _e67 = input_arrays.val_i16_array_2_;
     output_arrays.val_i16_array_2_ = _e67;
     short _e68 = val;
     val = naga_abs(_e68);
@@ -205,7 +205,7 @@ ushort uint16_function(
     metal::ushort4 _e56 = input_uniform.val_u16_4_;
     metal::ushort4 _e59 = input_storage.val_u16_4_;
     output.val_u16_4_ = _e56 + _e59;
-    type_11 _e65 = input_arrays.val_u16_array_2_;
+    const device type_11& _e65 = input_arrays.val_u16_array_2_;
     output_arrays.val_u16_array_2_ = _e65;
     ushort _e66 = val_1;
     val_1 = metal::abs(_e66);

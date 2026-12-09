@@ -14,6 +14,6 @@ struct Ah {
 kernel void cs_main(
   device Ah const& ah [[user(fake0)]]
 ) {
-    Ah ah_1 = ah;
+    const device Ah& ah_1 = ah;
     return;
 }

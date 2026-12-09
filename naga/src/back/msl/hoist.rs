@@ -74,7 +74,11 @@ impl<W: Write> Writer<W> {
 
         let mut candidates = HandleSet::for_arena(expressions);
         for handle in definitions(expressions, body).iter() {
-            if self.bakes_expression(handle, context) {
+            // A reference can't be assigned to, and doesn't have to be: what it refers to
+            // never changes, so `continuing` can evaluate it in place.
+            if self.bakes_expression(handle, context)
+                && context.find_read_only_space(handle).is_none()
+            {
                 assert!(fits_in_temporary(context.module, context.info, handle));
                 candidates.insert(handle);
             }
