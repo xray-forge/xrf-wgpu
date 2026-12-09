@@ -104,7 +104,7 @@ long int64_function(
     metal::long4 _e112 = input_uniform.val_i64_4_;
     metal::long4 _e115 = input_storage.val_i64_4_;
     output.val_i64_4_ = as_type<metal::long4>(as_type<metal::ulong4>(_e112) + as_type<metal::ulong4>(_e115));
-    type_12 _e121 = input_arrays.val_i64_array_2_;
+    const device type_12& _e121 = input_arrays.val_i64_array_2_;
     output_arrays.val_i64_array_2_ = _e121;
     long _e122 = val;
     long _e123 = val;
@@ -194,7 +194,7 @@ ulong uint64_function(
     metal::ulong4 _e107 = input_uniform.val_u64_4_;
     metal::ulong4 _e110 = input_storage.val_u64_4_;
     output.val_u64_4_ = _e107 + _e110;
-    type_11 _e116 = input_arrays.val_u64_array_2_;
+    const device type_11& _e116 = input_arrays.val_u64_array_2_;
     output_arrays.val_u64_array_2_ = _e116;
     ulong _e117 = val_1;
     ulong _e118 = val_1;

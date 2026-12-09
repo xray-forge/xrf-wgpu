@@ -81,6 +81,7 @@ mod hoist;
 mod keywords;
 mod mesh_shader;
 mod ray;
+mod read_only;
 pub mod sampler;
 mod writer;
 

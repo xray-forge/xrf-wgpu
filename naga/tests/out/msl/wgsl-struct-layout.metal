@@ -50,7 +50,7 @@ kernel void no_padding_comp(
 , device NoPadding const& no_padding_storage [[user(fake0)]]
 ) {
     NoPadding x = {};
-    NoPadding _e2 = no_padding_uniform;
+    constant NoPadding& _e2 = no_padding_uniform;
     x = _e2;
     NoPadding _e4 = no_padding_storage;
     x = _e4;
@@ -95,7 +95,7 @@ kernel void needs_padding_comp(
 , device NeedsPadding const& needs_padding_storage [[user(fake0)]]
 ) {
     NeedsPadding x_1 = {};
-    NeedsPadding _e2 = needs_padding_uniform;
+    constant NeedsPadding& _e2 = needs_padding_uniform;
     x_1 = _e2;
     NeedsPadding _e4 = needs_padding_storage;
     x_1 = _e4;

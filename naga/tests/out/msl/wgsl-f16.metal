@@ -115,7 +115,7 @@ half f16_function(
     metal::half4x4 _e159 = input_uniform.val_mat4x4_;
     metal::half4x4 _e162 = input_storage.val_mat4x4_;
     output.val_mat4x4_ = _e159 + _e162;
-    type_16 _e168 = input_arrays.val_f16_array_2_;
+    const device type_16& _e168 = input_arrays.val_f16_array_2_;
     output_arrays.val_f16_array_2_ = _e168;
     half _e169 = val;
     half _e170 = val;

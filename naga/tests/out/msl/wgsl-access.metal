@@ -122,7 +122,7 @@ void test_matrix_within_array_within_struct_accesses(
     MatCx2InArray t_1 = MatCx2InArray {type_15 {}};
     int _e3 = idx_1;
     idx_1 = as_type<int>(as_type<uint>(_e3) - as_type<uint>(1));
-    type_15 l0_1 = nested_mat_cx2_.am;
+    constant type_15& l0_1 = nested_mat_cx2_.am;
     metal::float4x2 l1_1 = nested_mat_cx2_.am.inner[0];
     metal::float2 l2_1 = nested_mat_cx2_.am.inner[0][0];
     int _e20 = idx_1;
