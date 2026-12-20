@@ -346,6 +346,15 @@ impl<W: Write> Writer<W> {
                     }
                 }
                 {
+                    let f_back = back::RayFlag::CULL_BACK_FACING.bits();
+                    let f_front = back::RayFlag::CULL_FRONT_FACING.bits();
+                    writeln!(self.out, "{inner_level}params.set_triangle_cull_mode(
+{inner_level}{INDENT}(desc.flags & {f_back}) != 0 ? {RT_NAMESPACE}::triangle_cull_mode::back : (
+{inner_level}{INDENT}{INDENT}(desc.flags & {f_front}) != 0 ? {RT_NAMESPACE}::triangle_cull_mode::front : {RT_NAMESPACE}::triangle_cull_mode::none
+{inner_level}{INDENT})
+{inner_level});")?;
+                }
+                {
                     let mut current_level = inner_level;
                     if context.expression.ray_query_initialization_tracking {
                         writeln!(self.out, "{inner_level}if (force_opacity) {{")?;

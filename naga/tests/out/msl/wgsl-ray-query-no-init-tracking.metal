@@ -69,6 +69,11 @@ RayIntersection query_loop(
                 (desc.flags & 128) != 0 ? metal::raytracing::opacity_cull_mode::non_opaque : metal::raytracing::opacity_cull_mode::none
             );
         params.set_opacity_cull_mode(cull_mode);
+        params.set_triangle_cull_mode(
+            (desc.flags & 16) != 0 ? metal::raytracing::triangle_cull_mode::back : (
+                (desc.flags & 32) != 0 ? metal::raytracing::triangle_cull_mode::front : metal::raytracing::triangle_cull_mode::none
+            )
+        );
         params.force_opacity(
             (desc.flags & 1) != 0 ? metal::raytracing::forced_opacity::opaque : (
                 (desc.flags & 2) != 0 ? metal::raytracing::forced_opacity::non_opaque : metal::raytracing::forced_opacity::none
@@ -153,6 +158,11 @@ RayIntersection ray_query_get_intersection_false(metal::raytracing::intersection
                 (desc.flags & 128) != 0 ? metal::raytracing::opacity_cull_mode::non_opaque : metal::raytracing::opacity_cull_mode::none
             );
         params.set_opacity_cull_mode(cull_mode);
+        params.set_triangle_cull_mode(
+            (desc.flags & 16) != 0 ? metal::raytracing::triangle_cull_mode::back : (
+                (desc.flags & 32) != 0 ? metal::raytracing::triangle_cull_mode::front : metal::raytracing::triangle_cull_mode::none
+            )
+        );
         params.force_opacity(
             (desc.flags & 1) != 0 ? metal::raytracing::forced_opacity::opaque : (
                 (desc.flags & 2) != 0 ? metal::raytracing::forced_opacity::non_opaque : metal::raytracing::forced_opacity::none
