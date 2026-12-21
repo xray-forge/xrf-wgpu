@@ -28,6 +28,7 @@ pub fn all_tests(tests: &mut Vec<GpuTestInitializer>) {
         INVALID_INSTANCE_FLAGS,
         BLAS_REFIT_SHRUNK,
         BLAS_REBUILT_ON_REQUEST,
+        BUILD_INPUTS_USED_AFTER_BUILD,
     ]);
 }
 
@@ -1173,4 +1174,78 @@ async fn blas_rebuilt_on_request(ctx: TestingContext) {
         [1],
         "the ray must hit the triangle that is active in the second build alone"
     );
+}
+
+#[apply(gpu_test!)]
+static BUILD_INPUTS_USED_AFTER_BUILD: GpuTestConfiguration = GpuTestConfiguration::new()
+    .parameters(
+        TestParameters::default()
+            .test_features_limits()
+            .limits(acceleration_structure_limits())
+            .features(wgpu::Features::EXPERIMENTAL_RAY_QUERY),
+    )
+    .run_sync(build_inputs_used_after_build);
+
+/// A buffer a BLAS is built from is copied by the next command buffer of the same submission: the validation layers
+/// catch a barrier from another state than the build left it in.
+fn build_inputs_used_after_build(ctx: TestingContext) {
+    let size = BlasTriangleGeometrySizeDescriptor {
+        vertex_format: VertexFormat::Float32x3,
+        vertex_count: 3,
+        index_format: None,
+        index_count: None,
+        flags: AccelerationStructureGeometryFlags::empty(),
+    };
+    let blas = ctx.device.create_blas(
+        &CreateBlasDescriptor {
+            label: Some("BLAS"),
+            flags: AccelerationStructureFlags::PREFER_FAST_TRACE,
+            update_mode: AccelerationStructureUpdateMode::Build,
+        },
+        BlasGeometrySizeDescriptors::Triangles {
+            descriptors: vec![size.clone()],
+        },
+    );
+    let bytes = size_of::<[[f32; 3]; 3]>() as BufferAddress;
+    let vertices = ctx.device.create_buffer(&BufferDescriptor {
+        label: Some("vertices"),
+        size: bytes,
+        usage: BufferUsages::BLAS_INPUT | BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let copy = ctx.device.create_buffer(&BufferDescriptor {
+        label: Some("copy"),
+        size: bytes,
+        usage: BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut build = ctx
+        .device
+        .create_command_encoder(&CommandEncoderDescriptor::default());
+
+    build.build_acceleration_structures(
+        [&BlasBuildEntry {
+            blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
+            geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
+                size: &size,
+                vertex_buffer: &vertices,
+                first_vertex: 0,
+                vertex_stride: size_of::<[f32; 3]>() as BufferAddress,
+                index_buffer: None,
+                first_index: None,
+                transform_buffer: None,
+                transform_buffer_offset: None,
+            }]),
+        }],
+        [],
+    );
+
+    let mut use_after = ctx
+        .device
+        .create_command_encoder(&CommandEncoderDescriptor::default());
+
+    use_after.copy_buffer_to_buffer(&vertices, 0, &copy, 0, bytes);
+    ctx.queue.submit([build.finish(), use_after.finish()]);
+    ctx.device.poll(PollType::wait_indefinitely()).unwrap();
 }

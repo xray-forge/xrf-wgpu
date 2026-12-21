@@ -182,6 +182,13 @@ pub fn map_buffer_usage_to_state(usage: wgt::BufferUses) -> Direct3D12::D3D12_RE
     if usage.intersects(Bu::INDIRECT) {
         state |= Direct3D12::D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
     }
+    // What a build reads must be in this state: a buffer left in `COMMON` is promoted to it by the build, and
+    // the next barrier of the same submission then starts from a state the buffer no longer is in.
+    if usage.intersects(
+        Bu::BOTTOM_LEVEL_ACCELERATION_STRUCTURE_INPUT | Bu::TOP_LEVEL_ACCELERATION_STRUCTURE_INPUT,
+    ) {
+        state |= Direct3D12::D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    }
     if usage.intersects(Bu::ACCELERATION_STRUCTURE_QUERY) {
         state |= Direct3D12::D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     }
