@@ -91,6 +91,7 @@ fn aabb_blas_build_and_trace(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &blas_size,
                 stride: size_of::<AabbPrimitive>() as BufferAddress,
@@ -190,6 +191,7 @@ fn aabb_unaligned_primitive_offset(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &blas_size,
                 stride,
@@ -241,6 +243,7 @@ fn aabb_invalid_stride(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &blas_size,
                 stride: AABB_GEOMETRY_MIN_STRIDE + 1,
@@ -308,6 +311,7 @@ fn aabb_geometry_kind_mismatch(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &aabb_blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                 size: &tri_size,
                 vertex_buffer: &vertices,
@@ -341,6 +345,7 @@ fn aabb_geometry_kind_mismatch(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &tri_blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &aabb_blas_size,
                 stride,
@@ -390,6 +395,7 @@ fn aabb_insufficient_buffer(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &blas_size,
                 stride,
@@ -450,6 +456,7 @@ fn aabb_primitive_count_exceeds_creation(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &build_desc,
                 stride,
@@ -509,6 +516,7 @@ fn aabb_flags_mismatch(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &build_desc,
                 stride: size_of::<AabbPrimitive>() as BufferAddress,

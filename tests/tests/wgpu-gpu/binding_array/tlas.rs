@@ -139,6 +139,7 @@ async fn binding_array_tlas(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         std::iter::once(&wgpu::BlasBuildEntry {
             blas: &blas,
+            update_mode: wgpu::AccelerationStructureUpdateMode::Build,
             geometry: wgpu::BlasGeometries::TriangleGeometries(vec![wgpu::BlasTriangleGeometry {
                 size: &blas_geo_size_desc,
                 vertex_buffer: &vertex_buf,

@@ -819,6 +819,7 @@ fn mismatched_intersection_types(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         [&wgpu::BlasBuildEntry {
             blas: &blas,
+            update_mode: wgpu::AccelerationStructureUpdateMode::Build,
             geometry: wgpu::BlasGeometries::AabbGeometries(vec![wgpu::BlasAabbGeometry {
                 size: &blas_size,
                 stride: wgpu::AABB_GEOMETRY_MIN_STRIDE,

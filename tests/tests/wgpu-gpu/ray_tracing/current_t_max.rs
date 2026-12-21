@@ -134,6 +134,7 @@ async fn trace(ctx: &TestingContext, aabbs: &[AabbPrimitive], entry_point: &str)
     build_encoder.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::AabbGeometries(vec![BlasAabbGeometry {
                 size: &blas_size,
                 stride: size_of::<AabbPrimitive>() as BufferAddress,

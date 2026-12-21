@@ -83,6 +83,7 @@ fn acceleration_structure_build(ctx: &TestingContext, use_index_buffer: bool) {
     encoder.build_acceleration_structures(
         iter::once(&wgpu::BlasBuildEntry {
             blas: &blas,
+            update_mode: wgpu::AccelerationStructureUpdateMode::Build,
             geometry: wgpu::BlasGeometries::TriangleGeometries(vec![wgpu::BlasTriangleGeometry {
                 size: &blas_geo_size_desc,
                 vertex_buffer: &vertex_buf,

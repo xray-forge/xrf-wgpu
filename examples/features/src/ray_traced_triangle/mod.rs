@@ -218,6 +218,7 @@ impl crate::framework::Example for Example {
         encoder.build_acceleration_structures(
             Some(&BlasBuildEntry {
                 blas: &blas,
+                update_mode: AccelerationStructureUpdateMode::Build,
                 geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                     size: &blas_size_desc,
                     vertex_buffer: &vertex_buffer,

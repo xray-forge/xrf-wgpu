@@ -323,6 +323,7 @@ pub enum BlasGeometries<'a, Buffer = Arc<resource::Buffer>> {
 
 pub struct BlasBuildEntry<'a, Blas = Arc<resource::Blas>, Buffer = Arc<resource::Buffer>> {
     pub blas: Blas,
+    pub update_mode: wgt::AccelerationStructureUpdateMode,
     pub geometries: BlasGeometries<'a, Buffer>,
 }
 
@@ -434,6 +435,7 @@ pub type ArcBlasGeometries = OwnedBlasGeometries<ArcReferences>;
 #[cfg_attr(feature = "serde", apply(serde_object_reference_struct))]
 pub struct OwnedBlasBuildEntry<R: ReferenceType> {
     pub blas: R::Blas,
+    pub update_mode: wgt::AccelerationStructureUpdateMode,
     pub geometries: OwnedBlasGeometries<R>,
 }
 

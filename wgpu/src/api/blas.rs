@@ -214,6 +214,14 @@ static_assertions::assert_impl_all!(BlasGeometries<'_>: WasmNotSendSync);
 pub struct BlasBuildEntry<'a> {
     /// Reference to the acceleration structure.
     pub blas: &'a Blas,
+    /// Whether this build may update the acceleration structure in place.
+    ///
+    /// With [`AccelerationStructureUpdateMode::PreferUpdate`] it does where [`blas`](Self::blas) was
+    /// created with that mode and [`AccelerationStructureFlags::ALLOW_UPDATE`], and its last build had
+    /// the same layout: the same geometries, counts and formats. An update keeps the tree of the last
+    /// full build, so primitives that moved far since are slow to trace until one with
+    /// [`AccelerationStructureUpdateMode::Build`] builds it anew.
+    pub update_mode: AccelerationStructureUpdateMode,
     /// Geometries.
     pub geometry: BlasGeometries<'a>,
 }

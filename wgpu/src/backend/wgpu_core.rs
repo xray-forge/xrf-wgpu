@@ -2492,6 +2492,7 @@ impl dispatch::CommandEncoderInterface for CoreCommandEncoder {
             };
             wgc::ray_tracing::BlasBuildEntry {
                 blas: e.blas.inner.as_core().wgpu_blas.clone(),
+                update_mode: e.update_mode,
                 geometries,
             }
         });

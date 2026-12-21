@@ -68,6 +68,7 @@ fn acceleration_structure_use_after_free(ctx: TestingContext) {
     encoder.build_acceleration_structures(
         iter::once(&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                 size: &blas_size,
                 vertex_buffer: &vertices,

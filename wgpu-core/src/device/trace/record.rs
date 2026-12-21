@@ -361,6 +361,7 @@ impl IntoTrace for crate::ray_tracing::OwnedBlasBuildEntry<ArcReferences> {
     fn into_trace(self) -> Self::Output {
         crate::ray_tracing::OwnedBlasBuildEntry {
             blas: self.blas.into_trace(),
+            update_mode: self.update_mode,
             geometries: self.geometries.into_trace(),
         }
     }

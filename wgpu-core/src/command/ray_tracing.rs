@@ -36,6 +36,7 @@ use crate::{lock::RwLockWriteGuard, resource::RawResourceAccess};
 
 struct BlasStore<'a> {
     blas: Arc<Blas>,
+    update_mode: wgt::AccelerationStructureUpdateMode,
     entries: hal::AccelerationStructureEntries<'a, dyn hal::DynBuffer>,
     scratch_buffer_offset: u64,
 }
@@ -167,7 +168,11 @@ impl super::CommandEncoder {
                     };
                     let blas = blas_entry.blas;
                     blas.check_is_valid()?;
-                    Ok(ArcBlasBuildEntry { blas, geometries })
+                    Ok(ArcBlasBuildEntry {
+                        blas,
+                        update_mode: blas_entry.update_mode,
+                        geometries,
+                    })
                 })
                 .collect::<Result<_, BuildAccelerationStructureError>>()?;
 
@@ -1063,6 +1068,7 @@ fn iter_blas<'snatch_guard: 'buffers, 'buffers>(
 
                     blas_storage.push(BlasStore {
                         blas: blas.clone(),
+                        update_mode: entry.update_mode,
                         entries: hal::AccelerationStructureEntries::Triangles(triangle_entries),
                         scratch_buffer_offset,
                     });
@@ -1195,6 +1201,7 @@ fn iter_blas<'snatch_guard: 'buffers, 'buffers>(
 
                     blas_storage.push(BlasStore {
                         blas: blas.clone(),
+                        update_mode: entry.update_mode,
                         entries: hal::AccelerationStructureEntries::AABBs(aabb_entries),
                         scratch_buffer_offset,
                     });
@@ -1223,18 +1230,20 @@ fn map_blas<'a>(
 > {
     let BlasStore {
         blas,
+        update_mode,
         entries,
         scratch_buffer_offset,
     } = storage;
     let raw = blas.try_raw(snatch_guard)?;
-    // A BLAS created to allow updates that asks for them is refit in place once it holds a build laid out
-    // exactly as this one: Vulkan and D3D12 refit only the same geometries, counts and formats, which the
+    // A BLAS created to allow updates is refit in place where this build asks for it too and the last one was
+    // laid out exactly alike: Vulkan and D3D12 refit only the same geometries, counts and formats, which the
     // size validation against its creation does not keep, as it lets a build hold fewer of each.
     let shape = to_build_shape(entries);
     // Both locks are leaves, so `built_index` is read before `built_shape` is taken.
     let is_built = blas.built_index.read().is_some();
     let mut built_shape = blas.built_shape.lock();
-    let is_update = blas.update_mode == wgt::AccelerationStructureUpdateMode::PreferUpdate
+    let is_update = *update_mode == wgt::AccelerationStructureUpdateMode::PreferUpdate
+        && blas.update_mode == wgt::AccelerationStructureUpdateMode::PreferUpdate
         && blas
             .flags
             .contains(wgt::AccelerationStructureFlags::ALLOW_UPDATE)

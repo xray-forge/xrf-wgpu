@@ -118,6 +118,7 @@ impl AsBuildContext {
     pub fn blas_build_entry(&self) -> BlasBuildEntry<'_> {
         BlasBuildEntry {
             blas: &self.blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                 size: &self.blas_size,
                 vertex_buffer: &self.vertices,

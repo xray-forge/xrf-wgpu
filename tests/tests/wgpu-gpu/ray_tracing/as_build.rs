@@ -27,6 +27,7 @@ pub fn all_tests(tests: &mut Vec<GpuTestInitializer>) {
         BLAS_FIRST_VERTEX,
         INVALID_INSTANCE_FLAGS,
         BLAS_REFIT_SHRUNK,
+        BLAS_REBUILT_ON_REQUEST,
     ]);
 }
 
@@ -564,6 +565,7 @@ fn build_with_transform(ctx: TestingContext) {
     encoder_build.build_acceleration_structures(
         [&BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                 size: &blas_size,
                 vertex_buffer: &vertices,
@@ -822,6 +824,7 @@ fn test_as_build_format_stride(
     command_encoder.build_acceleration_structures(
         &[BlasBuildEntry {
             blas: &blas,
+            update_mode: AccelerationStructureUpdateMode::Build,
             geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                 size: &blas_size,
                 vertex_buffer: &vertices,
@@ -889,6 +892,7 @@ fn blas_first_vertex(ctx: TestingContext) {
 
     let entry = BlasBuildEntry {
         blas: &blas,
+        update_mode: AccelerationStructureUpdateMode::Build,
         geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
             size: &blas_size,
             vertex_buffer: &large_buffer,
@@ -990,6 +994,7 @@ fn blas_refit_shrunk(ctx: TestingContext) {
         encoder.build_acceleration_structures(
             [&BlasBuildEntry {
                 blas: &blas,
+                update_mode: AccelerationStructureUpdateMode::PreferUpdate,
                 geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                     size,
                     vertex_buffer: &vertices,
@@ -1008,4 +1013,164 @@ fn blas_refit_shrunk(ctx: TestingContext) {
     }
 
     ctx.device.poll(PollType::wait_indefinitely()).unwrap();
+}
+
+#[apply(gpu_test!)]
+static BLAS_REBUILT_ON_REQUEST: GpuTestConfiguration = GpuTestConfiguration::new()
+    .parameters(
+        TestParameters::default()
+            .test_features_limits()
+            .limits(acceleration_structure_limits())
+            .features(wgpu::Features::EXPERIMENTAL_RAY_QUERY),
+    )
+    .run_async(blas_rebuilt_on_request);
+
+/// A build that asks for `Build` builds afresh a BLAS that could be refit, at the same layout: its triangle is inactive
+/// in the first build, which a refit may not make active, and a ray hits it after the second.
+async fn blas_rebuilt_on_request(ctx: TestingContext) {
+    let size = BlasTriangleGeometrySizeDescriptor {
+        vertex_format: VertexFormat::Float32x3,
+        vertex_count: 3,
+        index_format: None,
+        index_count: None,
+        flags: AccelerationStructureGeometryFlags::OPAQUE,
+    };
+    let blas = ctx.device.create_blas(
+        &CreateBlasDescriptor {
+            label: Some("BLAS"),
+            flags: AccelerationStructureFlags::PREFER_FAST_TRACE
+                | AccelerationStructureFlags::ALLOW_UPDATE,
+            update_mode: AccelerationStructureUpdateMode::PreferUpdate,
+        },
+        BlasGeometrySizeDescriptors::Triangles {
+            descriptors: vec![size.clone()],
+        },
+    );
+    let mut tlas = ctx.device.create_tlas(&CreateTlasDescriptor {
+        label: Some("TLAS"),
+        max_instances: 1,
+        flags: AccelerationStructureFlags::PREFER_FAST_TRACE,
+        update_mode: AccelerationStructureUpdateMode::Build,
+    });
+
+    tlas[0] = Some(TlasInstance::from_blas_untransformed(&blas));
+
+    // A triangle whose first corner's x is no number is inactive.
+    let inactive = [[f32::NAN, 0.0, 1.0]; 3];
+    let active = [[-1.0f32, -1.0, 1.0], [3.0, -1.0, 1.0], [-1.0, 3.0, 1.0]];
+
+    for (corners, update_mode) in [
+        (inactive, AccelerationStructureUpdateMode::PreferUpdate),
+        (active, AccelerationStructureUpdateMode::Build),
+    ] {
+        let vertices = ctx.device.create_buffer_init(&BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(&corners),
+            usage: BufferUsages::BLAS_INPUT,
+        });
+        let mut encoder = ctx
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor::default());
+
+        encoder.build_acceleration_structures(
+            [&BlasBuildEntry {
+                blas: &blas,
+                update_mode,
+                geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
+                    size: &size,
+                    vertex_buffer: &vertices,
+                    first_vertex: 0,
+                    vertex_stride: size_of::<[f32; 3]>() as BufferAddress,
+                    index_buffer: None,
+                    first_index: None,
+                    transform_buffer: None,
+                    transform_buffer_offset: None,
+                }]),
+            }],
+            [&tlas],
+        );
+        ctx.queue.submit([encoder.finish()]);
+    }
+
+    let shader = ctx.device.create_shader_module(ShaderModuleDescriptor {
+        label: None,
+        source: ShaderSource::Wgsl(
+            "enable wgpu_ray_query;
+
+            @group(0) @binding(0) var scene: acceleration_structure;
+            @group(0) @binding(1) var<storage, read_write> hit: u32;
+
+            @compute @workgroup_size(1)
+            fn trace() {
+                var query: ray_query;
+
+                rayQueryInitialize(&query, scene,
+                    RayDesc(RAY_FLAG_NONE, 0xffu, 0.0, 10.0, vec3f(0.0), vec3f(0.0, 0.0, 1.0)));
+
+                while (rayQueryProceed(&query)) {}
+
+                hit = rayQueryGetCommittedIntersection(&query).kind;
+            }"
+            .into(),
+        ),
+    });
+    let pipeline = ctx
+        .device
+        .create_compute_pipeline(&ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &shader,
+            entry_point: Some("trace"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+    let hit = ctx.device.create_buffer(&BufferDescriptor {
+        label: Some("hit"),
+        size: 4,
+        usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let read = ctx.device.create_buffer(&BufferDescriptor {
+        label: Some("read"),
+        size: 4,
+        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let bind_group = ctx.device.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::AccelerationStructure(&tlas),
+            },
+            BindGroupEntry {
+                binding: 1,
+                resource: hit.as_entire_binding(),
+            },
+        ],
+    });
+    let mut encoder = ctx
+        .device
+        .create_command_encoder(&CommandEncoderDescriptor::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
+
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, Some(&bind_group), &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&hit, 0, &read, 0, 4);
+    ctx.queue.submit([encoder.finish()]);
+
+    read.slice(..).map_async(MapMode::Read, |_| ());
+    ctx.async_poll(PollType::wait_indefinitely()).await.unwrap();
+
+    let data = read.slice(..).get_mapped_range().unwrap();
+
+    assert_eq!(
+        bytemuck::cast_slice::<u8, u32>(&data),
+        [1],
+        "the ray must hit the triangle that is active in the second build alone"
+    );
 }

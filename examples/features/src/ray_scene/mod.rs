@@ -253,6 +253,7 @@ fn upload_scene_components(
 
             wgpu::BlasBuildEntry {
                 blas,
+                update_mode: wgpu::AccelerationStructureUpdateMode::Build,
                 geometry: wgpu::BlasGeometries::TriangleGeometries(triangle_geometries),
             }
         })
