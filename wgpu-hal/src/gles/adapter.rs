@@ -1035,6 +1035,7 @@ impl super::Adapter {
                 },
                 cooperative_matrix_properties: Vec::new(),
                 ray_tracing_invocation_reorder_mode: wgt::RayTracingInvocationReorderMode::None,
+                indirect_draws_need_validation: false,
             },
         })
     }

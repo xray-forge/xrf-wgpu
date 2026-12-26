@@ -15,6 +15,7 @@ use wgpu_test::{
 
 pub fn all_tests(vec: &mut Vec<wgpu_test::GpuTestInitializer>) {
     vec.push(VERTEX_INDICES);
+    vec.push(VERTEX_INDICES_WITHOUT_INDIRECT_VALIDATION);
 }
 
 /// Generic struct representing a draw call
@@ -481,3 +482,18 @@ static VERTEX_INDICES: GpuTestConfiguration = GpuTestConfiguration::new()
             .expect_fail(FailureCase::kosmic_krisp().panic("assertion failed: !failed")),
     )
     .run_async(vertex_index_common);
+
+/// An indirect draw's first vertex and instance reach the shader without the validation pass.
+#[apply(gpu_test!)]
+static VERTEX_INDICES_WITHOUT_INDIRECT_VALIDATION: GpuTestConfiguration =
+    GpuTestConfiguration::new()
+        .parameters(
+            TestParameters::default()
+                .test_features_limits()
+                .features(wgpu::Features::VERTEX_WRITABLE_STORAGE)
+                .features(wgpu::Features::INDIRECT_FIRST_INSTANCE)
+                .remove_instance_flags(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL)
+                // https://github.com/gfx-rs/wgpu/issues/9187
+                .expect_fail(FailureCase::kosmic_krisp().panic("assertion failed: !failed")),
+        )
+        .run_async(vertex_index_common);

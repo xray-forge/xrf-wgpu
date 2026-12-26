@@ -673,8 +673,9 @@ impl Device {
         let downlevel = adapter.raw.capabilities.downlevel.clone();
         let limits = &adapter.raw.capabilities.limits;
 
-        let enable_indirect_validation = instance_flags
+        let enable_indirect_validation = (instance_flags
             .contains(wgt::InstanceFlags::VALIDATION_INDIRECT_CALL)
+            || adapter.raw.capabilities.indirect_draws_need_validation)
             && downlevel.flags.contains(
                 wgt::DownlevelFlags::INDIRECT_EXECUTION | wgt::DownlevelFlags::COMPUTE_SHADERS,
             )

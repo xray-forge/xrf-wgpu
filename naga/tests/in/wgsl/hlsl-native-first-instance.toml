@@ -1,0 +1,6 @@
+targets = "HLSL"
+
+[hlsl]
+shader_model = "V6_8"
+native_draw_parameters = true
+special_constants_binding = { register = 0, space = 1 }

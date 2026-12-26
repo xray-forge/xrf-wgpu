@@ -453,6 +453,8 @@ impl<W: fmt::Write> super::Writer<'_, W> {
             arg_name: indices_name,
             members: Vec::new(),
             local_invocation_index_name: None,
+            first_vertex_name: None,
+            first_instance_name: None,
         })
     }
 }

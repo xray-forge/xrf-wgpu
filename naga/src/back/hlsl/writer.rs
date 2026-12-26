@@ -78,6 +78,10 @@ pub(super) struct EntryPointBinding {
     /// Members of generated structure
     pub(super) members: Vec<EpStructMember>,
     pub(super) local_invocation_index_name: Option<String>,
+    /// Member holding the draw's first vertex, where the shader model supplies it.
+    pub(super) first_vertex_name: Option<String>,
+    /// Member holding the draw's first instance, where the shader model supplies it.
+    pub(super) first_instance_name: Option<String>,
 }
 
 pub(super) struct EntryPointInterface {
@@ -351,6 +355,13 @@ impl<'a, W: fmt::Write> super::Writer<'a, W> {
             return Err(Error::ShaderModelTooLow(
                 "mesh shaders".to_string(),
                 ShaderModel::V6_5,
+            ));
+        }
+
+        if self.options.native_draw_parameters && self.options.shader_model < ShaderModel::V6_8 {
+            return Err(Error::ShaderModelTooLow(
+                "native draw parameters".to_string(),
+                ShaderModel::V6_8,
             ));
         }
 
@@ -785,6 +796,33 @@ impl<'a, W: fmt::Write> super::Writer<'a, W> {
             writeln!(self.out, "{}uint {name} : SV_GroupIndex;", back::INDENT)?;
             local_invocation_index_name = Some(name);
         }
+        let mut first_vertex_name = None;
+        let mut first_instance_name = None;
+        if self.options.native_draw_parameters && shader_stage == (ShaderStage::Vertex, Io::Input) {
+            let has_builtin = |builtin: crate::BuiltIn| {
+                members
+                    .iter()
+                    .any(|m| m.binding == Some(crate::Binding::BuiltIn(builtin)))
+            };
+            if has_builtin(crate::BuiltIn::VertexIndex) {
+                let name = self.namer.call(SPECIAL_FIRST_VERTEX);
+                writeln!(
+                    self.out,
+                    "{}int {name} : SV_StartVertexLocation;",
+                    back::INDENT
+                )?;
+                first_vertex_name = Some(name);
+            }
+            if has_builtin(crate::BuiltIn::InstanceIndex) {
+                let name = self.namer.call(SPECIAL_FIRST_INSTANCE);
+                writeln!(
+                    self.out,
+                    "{}uint {name} : SV_StartInstanceLocation;",
+                    back::INDENT
+                )?;
+                first_instance_name = Some(name);
+            }
+        }
         writeln!(self.out, "}};")?;
         writeln!(self.out)?;
 
@@ -806,6 +844,8 @@ impl<'a, W: fmt::Write> super::Writer<'a, W> {
             ty_name: struct_name,
             members,
             local_invocation_index_name,
+            first_vertex_name,
+            first_instance_name,
         })
     }
 
@@ -953,7 +993,7 @@ impl<'a, W: fmt::Write> super::Writer<'a, W> {
                 ))
             )
         };
-        self.options.special_constants_binding.is_some()
+        (self.options.special_constants_binding.is_some() || self.options.native_draw_parameters)
             && stage == ShaderStage::Vertex
             && func
                 .arguments
@@ -1047,6 +1087,28 @@ impl<'a, W: fmt::Write> super::Writer<'a, W> {
                     ep_input.arg_name,
                     // When writing SubgroupId, we always guarantee that local_invocation_index_name is written
                     ep_input.local_invocation_index_name.as_ref().unwrap()
+                )?;
+            }
+            Some(crate::Binding::BuiltIn(crate::BuiltIn::VertexIndex))
+                if ep_input.first_vertex_name.is_some() =>
+            {
+                write!(
+                    self.out,
+                    "({0}.{1} + {0}.{2})",
+                    ep_input.arg_name,
+                    ep_input.first_vertex_name.as_ref().unwrap(),
+                    fake_member.name
+                )?;
+            }
+            Some(crate::Binding::BuiltIn(crate::BuiltIn::InstanceIndex))
+                if ep_input.first_instance_name.is_some() =>
+            {
+                write!(
+                    self.out,
+                    "({0}.{1} + {0}.{2})",
+                    ep_input.arg_name,
+                    ep_input.first_instance_name.as_ref().unwrap(),
+                    fake_member.name
                 )?;
             }
             Some(crate::Binding::BuiltIn(crate::BuiltIn::VertexIndex))

@@ -1565,6 +1565,7 @@ impl crate::Device for super::Device {
                 binding_map,
                 fake_missing_bindings: false,
                 special_constants_binding,
+                native_draw_parameters: self.shared.private_caps.native_draw_parameters,
                 immediates_target,
                 dynamic_storage_buffer_offsets_targets,
                 zero_initialize_workgroup_memory: true,

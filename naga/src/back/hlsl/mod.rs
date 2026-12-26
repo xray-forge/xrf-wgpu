@@ -516,6 +516,16 @@ pub struct Options {
     /// to make them work like in Vulkan/Metal, with help of the host.
     pub special_constants_binding: Option<BindTarget>,
 
+    /// Offset `SV_VertexID` and `SV_InstanceID` by `SV_StartVertexLocation` and
+    /// `SV_StartInstanceLocation`, in place of [`special_constants_binding`].
+    ///
+    /// Unlike the constants, these also hold for an indirect draw without the host's help. They
+    /// need shader model 6.8 and D3D12's `ExtendedCommandInfoSupported`. `num_workgroups` is read
+    /// from the constants either way.
+    ///
+    /// [`special_constants_binding`]: Options::special_constants_binding
+    pub native_draw_parameters: bool,
+
     /// HLSL binding information for the [`Immediate`] global, if present.
     ///
     /// If a module contains a global in the [`Immediate`] address space, the
@@ -584,6 +594,7 @@ impl Default for Options {
             binding_map: BindingMap::default(),
             fake_missing_bindings: true,
             special_constants_binding: None,
+            native_draw_parameters: false,
             sampler_heap_target: SamplerHeapBindTargets::default(),
             sampler_buffer_binding_map: alloc::collections::BTreeMap::default(),
             immediates_target: None,

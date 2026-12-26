@@ -366,6 +366,9 @@ struct PrivateCapabilities {
     shader_model: naga::back::hlsl::ShaderModel,
     max_sampler_descriptor_heap_size: u32,
     unrestricted_buffer_texture_copy_pitch_supported: bool,
+    /// Whether a vertex shader reads its draw's first vertex and instance itself, also those of
+    /// an indirect draw.
+    native_draw_parameters: bool,
 }
 
 impl PrivateCapabilities {

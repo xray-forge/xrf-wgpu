@@ -1,0 +1,32 @@
+(
+    vertex:[
+        (
+            entry_point:"copy_struct_members",
+            target_profile:"vs_6_8",
+        ),
+        (
+            entry_point:"pass_struct_to_function",
+            target_profile:"vs_6_8",
+        ),
+        (
+            entry_point:"copy_parameters",
+            target_profile:"vs_6_8",
+        ),
+        (
+            entry_point:"read_instance_alone",
+            target_profile:"vs_6_8",
+        ),
+    ],
+    fragment:[
+    ],
+    compute:[
+        (
+            entry_point:"count_workgroups",
+            target_profile:"cs_6_8",
+        ),
+    ],
+    task:[
+    ],
+    mesh:[
+    ],
+)

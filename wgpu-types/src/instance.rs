@@ -217,11 +217,12 @@ bitflags::bitflags! {
         ///
         /// __Behavior is undefined if this validation is disabled and the rules above are not satisfied.__
         ///
-        /// Disabling this will also cause the following built-ins to not report the right values on the D3D12 backend:
+        /// Disabling this will also cause the 3 components of `@builtin(num_workgroups)` to be 0 in an indirect dispatch
+        /// on the D3D12 backend.
         ///
-        /// - the 3 components of `@builtin(num_workgroups)` will be 0
-        /// - the value of `@builtin(vertex_index)` will not take into account the value of the `first_vertex`/`base_vertex` argument present in the indirect buffer
-        /// - the value of `@builtin(instance_index)` will not take into account the value of the `first_instance` argument present in the indirect buffer
+        /// `@builtin(vertex_index)` and `@builtin(instance_index)` include the indirect buffer's `first_vertex`/`base_vertex`
+        /// and `first_instance` either way. A D3D12 device without shader model 6.8's extended command info can only
+        /// supply them through this validation, so it validates indirect calls even where this is disabled.
         ///
         /// When `Self::from_env()` is used takes value from `WGPU_VALIDATION_INDIRECT_CALL` environment variable.
         const VALIDATION_INDIRECT_CALL = 1 << 5;

@@ -2338,6 +2338,13 @@ pub struct Capabilities {
     /// [`None`]: wgt::RayTracingInvocationReorderMode::None
     /// [`Features::EXPERIMENTAL_RAY_TRACING_INVOCATION_REORDER`]: wgt::Features::EXPERIMENTAL_RAY_TRACING_INVOCATION_REORDER
     pub ray_tracing_invocation_reorder_mode: wgt::RayTracingInvocationReorderMode,
+
+    /// Whether an indirect draw's `vertex_index` and `instance_index` miss its first vertex and
+    /// instance unless indirect validation writes them.
+    ///
+    /// `wgpu-core` then validates indirect calls even where
+    /// [`VALIDATION_INDIRECT_CALL`](wgt::InstanceFlags::VALIDATION_INDIRECT_CALL) is off.
+    pub indirect_draws_need_validation: bool,
 }
 
 /// An adapter with all the information needed to reason about its capabilities.

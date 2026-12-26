@@ -531,6 +531,21 @@ impl super::Adapter {
         } else {
             naga::back::hlsl::ShaderModel::V5_1
         };
+
+        // `SV_StartVertexLocation` and `SV_StartInstanceLocation`.
+        let native_draw_parameters = shader_model >= naga::back::hlsl::ShaderModel::V6_8 && {
+            let mut features21 = Direct3D12::D3D12_FEATURE_DATA_D3D12_OPTIONS21::default();
+            unsafe {
+                device.CheckFeatureSupport(
+                    Direct3D12::D3D12_FEATURE_D3D12_OPTIONS21,
+                    <*mut _>::cast(&mut features21),
+                    size_of_val(&features21) as u32,
+                )
+            }
+            .is_ok()
+                && features21.ExtendedCommandInfoSupported.as_bool()
+        };
+
         let private_caps = super::PrivateCapabilities {
             instance_flags,
             workarounds,
@@ -550,6 +565,7 @@ impl super::Adapter {
             shader_model,
             max_sampler_descriptor_heap_size,
             unrestricted_buffer_texture_copy_pitch_supported,
+            native_draw_parameters,
         };
 
         // these should always be available on d3d12
@@ -1139,6 +1155,7 @@ impl super::Adapter {
             downlevel,
             cooperative_matrix_properties: Vec::new(),
             ray_tracing_invocation_reorder_mode: wgt::RayTracingInvocationReorderMode::None,
+            indirect_draws_need_validation: !private_caps.native_draw_parameters,
         };
 
         features.set(
