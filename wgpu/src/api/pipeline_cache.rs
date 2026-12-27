@@ -24,6 +24,8 @@ use crate::*;
 /// meaning that little advantage can be gained from this on those platforms.
 /// However, on some platforms, especially Android, drivers leave this to the
 /// application to implement.
+/// On DX12, drivers do not cache the compilation of HLSL, which can take most of the time.
+/// There, a pipeline cache holds the compiled shaders.
 ///
 /// Unfortunately, drivers do not expose whether they manage their own caches.
 /// Some reasonable policies for applications to use are:
@@ -59,10 +61,14 @@ use crate::*;
 /// with the stored cached data, then recreating the *same* pipelines
 /// using a new cache, which your application then store.
 ///
+/// On DX12 this is not needed: shaders which were not used the last several times
+/// the data was loaded are left out of it.
+///
 /// # Implementations
 ///
 /// This resource currently only works on the following backends:
 ///  - Vulkan
+///  - DX12
 ///
 /// This type is unique to the Rust API of `wgpu`.
 ///

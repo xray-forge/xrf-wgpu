@@ -1,9 +1,12 @@
 use std::{fmt::Write, num::NonZeroU64};
 
-use wgpu_test::{apply, gpu_test, GpuTestConfiguration, TestParameters, TestingContext};
+use wgpu_test::{
+    apply, gpu_test, FailureCase, GpuTestConfiguration, TestParameters, TestingContext,
+};
 
 pub fn all_tests(vec: &mut Vec<wgpu_test::GpuTestInitializer>) {
     vec.push(PIPELINE_CACHE);
+    vec.push(DX12_PIPELINE_CACHE_DATA);
 }
 
 /// We want to test that using a pipeline cache doesn't cause failure
@@ -193,4 +196,107 @@ async fn validate_pipeline(
     }
     drop(data);
     cpu_buffer.unmap();
+}
+
+/// Tests which shaders the cache's data holds. On other backends the driver decides that, and
+/// damaged data may crash it.
+#[apply(gpu_test!)]
+static DX12_PIPELINE_CACHE_DATA: GpuTestConfiguration = GpuTestConfiguration::new()
+    .parameters(
+        TestParameters::default()
+            .test_features_limits()
+            .features(wgpu::Features::PIPELINE_CACHE)
+            .skip(FailureCase::backend(!wgpu::Backends::DX12)),
+    )
+    .run_async(dx12_pipeline_cache_data_test);
+
+async fn dx12_pipeline_cache_data_test(ctx: TestingContext) {
+    let first = run_with_cache(&ctx, None, 1).await;
+    let second = run_with_cache(&ctx, None, 2).await;
+    assert_ne!(first, second);
+
+    // A shader that was not found would be added, next to the one loaded.
+    assert_eq!(run_with_cache(&ctx, Some(&first), 1).await, first);
+
+    // A changed shader is not found.
+    let both = run_with_cache(&ctx, Some(&first), 2).await;
+    assert!(both.len() > first.len().max(second.len()));
+
+    // Damaged data is left unused, and the shader compiles again. FXC's debug info differs each
+    // time, so only the length is the same.
+    let mut damaged = first.clone();
+    *damaged.last_mut().unwrap() ^= 1;
+    let compiled = run_with_cache(&ctx, Some(&damaged), 1).await;
+    assert_ne!(compiled, damaged);
+    assert_eq!(compiled.len(), first.len());
+    let truncated = &first[..first.len() - 1];
+    let compiled = run_with_cache(&ctx, Some(truncated), 1).await;
+    assert_eq!(compiled.len(), first.len());
+}
+
+/// Runs a shader that writes `value` as a new run of an application would: on a new device, with
+/// a pipeline cache created from `data`. Returns the cache's data.
+async fn run_with_cache(ctx: &TestingContext, data: Option<&[u8]>, value: u32) -> Vec<u8> {
+    let (device, queue) =
+        wgpu_test::initialize_device(&ctx.adapter, ctx.device_features, ctx.device_limits.clone())
+            .await;
+
+    let cache = unsafe {
+        device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
+            label: None,
+            data,
+            fallback: true,
+        })
+    };
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(
+            format!(
+                "@group(0) @binding(0) var<storage, read_write> output: u32;
+                @compute @workgroup_size(1) fn main() {{ output = {value}u; }}"
+            )
+            .into(),
+        ),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: None,
+        compilation_options: Default::default(),
+        cache: Some(&cache),
+    });
+
+    let output = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 4,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: output.as_entire_binding(),
+        }],
+    });
+
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    queue.submit([encoder.finish()]);
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    wgpu::util::DownloadBuffer::read_buffer(&device, &queue, &output.slice(..), move |result| {
+        sender.send(result.unwrap().to_vec()).unwrap();
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert_eq!(receiver.recv().unwrap(), value.to_le_bytes());
+
+    cache.get_data().unwrap()
 }

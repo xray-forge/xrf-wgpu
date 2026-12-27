@@ -83,6 +83,7 @@ mod conv;
 mod descriptor;
 mod device;
 mod instance;
+mod pipeline_cache;
 mod pipeline_desc;
 mod sampler;
 mod shader_compilation;
@@ -90,6 +91,7 @@ mod suballocation;
 mod view;
 
 pub use instance::Dx12AdapterOptions;
+pub use pipeline_cache::PipelineCache;
 
 use alloc::{borrow::ToOwned as _, string::String, sync::Arc, vec::Vec};
 use core::{ffi, fmt, ops::Deref};
@@ -1088,6 +1090,10 @@ impl From<&[u8]> for CompiledShader {
 }
 
 impl CompiledShader {
+    fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+
     fn create_native_shader(&self) -> Direct3D12::D3D12_SHADER_BYTECODE {
         Direct3D12::D3D12_SHADER_BYTECODE {
             pShaderBytecode: self.0.as_ptr().cast(),
@@ -1128,11 +1134,6 @@ unsafe impl Sync for ComputePipeline {}
 pub struct RayTracingPipeline {}
 
 impl crate::DynRayTracingPipeline for RayTracingPipeline {}
-
-#[derive(Debug)]
-pub struct PipelineCache;
-
-impl crate::DynPipelineCache for PipelineCache {}
 
 #[derive(Debug)]
 pub struct AccelerationStructure {

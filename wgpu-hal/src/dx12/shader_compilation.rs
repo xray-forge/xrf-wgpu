@@ -7,7 +7,10 @@ use crate::auxil::dyn_lib::DynLib;
 use thiserror::Error;
 use windows::{
     core::{Interface, PCSTR, PCWSTR},
-    Win32::Graphics::Direct3D::{Dxc, Fxc, ID3DBlob, D3D_SHADER_MACRO},
+    Win32::{
+        Graphics::Direct3D::{Dxc, Fxc, ID3DBlob, D3D_SHADER_MACRO},
+        System::Com::CoTaskMemFree,
+    },
 };
 
 pub(super) enum CompilerContainer {
@@ -90,6 +93,33 @@ impl CompilerContainer {
         #[cfg(not(static_dxc))]
         {
             panic!("Attempted to create a static DXC shader compiler, but the static-dxc feature was not enabled")
+        }
+    }
+
+    /// Returns text that differs between compilers that may compile one source differently.
+    pub(super) fn version(&self) -> String {
+        match self {
+            // There is one `d3dcompiler_47.dll`, which Windows services.
+            CompilerContainer::Fxc(..) => String::from("fxc"),
+            CompilerContainer::DynamicDxc(CompilerDynamicDxc { compiler, .. })
+            | CompilerContainer::StaticDxc(CompilerStaticDxc { compiler, .. }) => {
+                dxc_version(compiler)
+            }
+        }
+    }
+
+    /// Returns the options [`Self::compile`] passes for every shader of `device`, as bytes.
+    pub(super) fn options(&self, device: &super::Device) -> Vec<u8> {
+        match self {
+            CompilerContainer::Fxc(..) => fxc_flags(device).to_le_bytes().to_vec(),
+            CompilerContainer::DynamicDxc(..) | CompilerContainer::StaticDxc(..) => {
+                let mut bytes = Vec::new();
+                for option in dxc_options(device) {
+                    let units = unsafe { option.as_wide() };
+                    bytes.extend(units.iter().chain(&[0]).flat_map(|unit| unit.to_le_bytes()));
+                }
+                bytes
+            }
         }
     }
 
@@ -220,6 +250,19 @@ impl FxcLib {
     }
 }
 
+fn fxc_flags(device: &super::Device) -> u32 {
+    let mut compile_flags = Fxc::D3DCOMPILE_ENABLE_STRICTNESS;
+    if device
+        .shared
+        .private_caps
+        .instance_flags
+        .contains(wgt::InstanceFlags::DEBUG)
+    {
+        compile_flags |= Fxc::D3DCOMPILE_DEBUG | Fxc::D3DCOMPILE_SKIP_OPTIMIZATION;
+    }
+    compile_flags
+}
+
 fn compile_fxc(
     device: &super::Device,
     source: &str,
@@ -230,15 +273,6 @@ fn compile_fxc(
     fxc: &FxcLib,
 ) -> Result<super::CompiledShader, crate::PipelineError> {
     profiling::scope!("compile_fxc");
-    let mut compile_flags = Fxc::D3DCOMPILE_ENABLE_STRICTNESS;
-    if device
-        .shared
-        .private_caps
-        .instance_flags
-        .contains(wgt::InstanceFlags::DEBUG)
-    {
-        compile_flags |= Fxc::D3DCOMPILE_DEBUG | Fxc::D3DCOMPILE_SKIP_OPTIMIZATION;
-    }
 
     let mut shader_data = None;
     let mut error = None;
@@ -247,7 +281,7 @@ fn compile_fxc(
         source_name,
         raw_ep,
         full_stage,
-        compile_flags,
+        fxc_flags(device),
         &mut shader_data,
         &mut error,
     )?;
@@ -363,6 +397,63 @@ fn as_err_str(blob: &Dxc::IDxcBlobUtf8) -> Result<&str, crate::DeviceError> {
         .map_err(|_| crate::DeviceError::Unexpected)
 }
 
+/// Describes the build of DXC, as far as its release can tell.
+fn dxc_version(compiler: &Dxc::IDxcCompiler3) -> String {
+    let (mut major, mut minor, mut commit_count) = (0, 0, 0);
+    let mut commit = String::new();
+
+    unsafe {
+        if let Ok(info) = compiler.cast::<Dxc::IDxcVersionInfo>() {
+            let _ = info.GetVersion(&mut major, &mut minor);
+        }
+        if let Ok(info) = compiler.cast::<Dxc::IDxcVersionInfo2>() {
+            let mut hash = core::ptr::null_mut();
+            if info.GetCommitInfo(&mut commit_count, &mut hash).is_ok() && !hash.is_null() {
+                commit = CStr::from_ptr(hash).to_string_lossy().into_owned();
+                CoTaskMemFree(Some(hash.cast()));
+            }
+        }
+    }
+
+    format!("dxc {major}.{minor}.{commit_count} {commit}")
+}
+
+/// Returns the arguments besides the source's name, the entry point and the target.
+fn dxc_options(device: &super::Device) -> arrayvec::ArrayVec<PCWSTR, 7> {
+    let mut options = arrayvec::ArrayVec::new();
+
+    options.extend([
+        windows::core::w!("-HV"),
+        windows::core::w!("2018"), // Use HLSL 2018, Naga doesn't supported 2021 yet.
+        windows::core::w!("-no-warnings"),
+        Dxc::DXC_ARG_ENABLE_STRICTNESS,
+    ]);
+
+    if device
+        .shared
+        .private_caps
+        .instance_flags
+        .contains(wgt::InstanceFlags::DEBUG)
+        && !device
+            .shared
+            .private_caps
+            .workarounds
+            .avoid_shader_debug_info
+    {
+        options.push(Dxc::DXC_ARG_DEBUG);
+        options.push(Dxc::DXC_ARG_SKIP_OPTIMIZATIONS);
+    }
+
+    if device
+        .features
+        .intersects(wgt::Features::SHADER_F16 | wgt::Features::SHADER_I16)
+    {
+        options.push(windows::core::w!("-enable-16bit-types"));
+    }
+
+    options
+}
+
 fn compile_dxc(
     device: &crate::dx12::Device,
     source: &str,
@@ -392,33 +483,8 @@ fn compile_dxc(
         raw_ep.ptr(),
         windows::core::w!("-T"),
         full_stage.ptr(),
-        windows::core::w!("-HV"),
-        windows::core::w!("2018"), // Use HLSL 2018, Naga doesn't supported 2021 yet.
-        windows::core::w!("-no-warnings"),
-        Dxc::DXC_ARG_ENABLE_STRICTNESS,
     ]);
-
-    if device
-        .shared
-        .private_caps
-        .instance_flags
-        .contains(wgt::InstanceFlags::DEBUG)
-        && !device
-            .shared
-            .private_caps
-            .workarounds
-            .avoid_shader_debug_info
-    {
-        compile_args.push(Dxc::DXC_ARG_DEBUG);
-        compile_args.push(Dxc::DXC_ARG_SKIP_OPTIMIZATIONS);
-    }
-
-    if device
-        .features
-        .intersects(wgt::Features::SHADER_F16 | wgt::Features::SHADER_I16)
-    {
-        compile_args.push(windows::core::w!("-enable-16bit-types"));
-    }
+    compile_args.extend(dxc_options(device));
 
     let buffer = Dxc::DxcBuffer {
         Ptr: source.as_ptr().cast(),

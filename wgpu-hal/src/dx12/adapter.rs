@@ -585,6 +585,7 @@ impl super::Adapter {
             | wgt::Features::MEMORY_DECORATION_COHERENT
             | wgt::Features::MULTI_DRAW_INDIRECT_COUNT
             | wgt::Features::PASSTHROUGH_SHADERS
+            | wgt::Features::PIPELINE_CACHE
             | wgt::Features::POLYGON_MODE_LINE
             | wgt::Features::PRIMITIVE_INDEX
             | wgt::Features::RG11B10UFLOAT_RENDERABLE
