@@ -97,6 +97,27 @@ impl Allocator {
         })
     }
 
+    /// Picks memory for a resource. The lock is released before the resource is created in it, so
+    /// other threads need not wait for that.
+    fn allocate(
+        &self,
+        desc: &AllocationCreateDesc<'_>,
+    ) -> Result<gpu_allocator::d3d12::Allocation, gpu_allocator::AllocationError> {
+        self.inner.lock().allocate(desc)
+    }
+
+    /// Frees the memory of a resource that is already released.
+    ///
+    /// Freeing the last allocation of a memory block also destroys its heap, which can take tens of
+    /// milliseconds. The reference held here puts that off until the lock is released.
+    fn free(&self, allocation: gpu_allocator::d3d12::Allocation) -> gpu_allocator::Result<()> {
+        // SAFETY: Nothing is created in the heap.
+        let heap = unsafe { allocation.heap() }.clone();
+        let result = self.inner.lock().free(allocation);
+        drop(heap);
+        result
+    }
+
     pub(crate) fn generate_report(&self) -> wgt::AllocatorReport {
         let mut upstream = self.inner.lock().generate_report();
 
@@ -268,7 +289,7 @@ impl<'a> DeviceAllocationContext<'a> {
         counter.sub(allocation.size() as isize);
 
         if let AllocationInner::Placed { inner } = allocation.inner {
-            match self.mem_allocator.inner.lock().free(inner) {
+            match self.mem_allocator.free(inner) {
                 Ok(_) => (),
                 // TODO: Don't panic here
                 Err(e) => panic!("Failed to destroy dx12 {:?}, {e}", allocation.ty),
@@ -289,8 +310,6 @@ impl<'a> DeviceAllocationContext<'a> {
     ) -> Result<(Direct3D12::ID3D12Resource, Allocation), crate::DeviceError> {
         let name = desc.label.unwrap_or("Unlabeled buffer");
 
-        let mut allocator = self.mem_allocator.inner.lock();
-
         let allocation_desc = AllocationCreateDesc {
             name,
             location,
@@ -299,7 +318,7 @@ impl<'a> DeviceAllocationContext<'a> {
             resource_category: gpu_allocator::d3d12::ResourceCategory::from(&raw_desc),
         };
 
-        let allocation = allocator.allocate(&allocation_desc)?;
+        let allocation = self.mem_allocator.allocate(&allocation_desc)?;
         let mut resource = None;
         unsafe {
             self.raw.CreatePlacedResource(
@@ -328,8 +347,6 @@ impl<'a> DeviceAllocationContext<'a> {
     ) -> Result<(Direct3D12::ID3D12Resource, Allocation), crate::DeviceError> {
         let name = desc.label.unwrap_or("Unlabeled texture");
 
-        let mut allocator = self.mem_allocator.inner.lock();
-
         let allocation_desc = AllocationCreateDesc {
             name,
             location,
@@ -338,7 +355,7 @@ impl<'a> DeviceAllocationContext<'a> {
             resource_category: gpu_allocator::d3d12::ResourceCategory::from(&raw_desc),
         };
 
-        let allocation = allocator.allocate(&allocation_desc)?;
+        let allocation = self.mem_allocator.allocate(&allocation_desc)?;
         let mut resource = None;
         unsafe {
             self.raw.CreatePlacedResource(
@@ -367,8 +384,6 @@ impl<'a> DeviceAllocationContext<'a> {
     ) -> Result<(Direct3D12::ID3D12Resource, Allocation), crate::DeviceError> {
         let name = desc.label.unwrap_or("Unlabeled acceleration structure");
 
-        let mut allocator = self.mem_allocator.inner.lock();
-
         let allocation_desc = AllocationCreateDesc {
             name,
             location,
@@ -377,7 +392,7 @@ impl<'a> DeviceAllocationContext<'a> {
             resource_category: gpu_allocator::d3d12::ResourceCategory::from(&raw_desc),
         };
 
-        let allocation = allocator.allocate(&allocation_desc)?;
+        let allocation = self.mem_allocator.allocate(&allocation_desc)?;
         let mut resource = None;
         unsafe {
             self.raw.CreatePlacedResource(
