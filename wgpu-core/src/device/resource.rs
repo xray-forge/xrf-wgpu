@@ -9,6 +9,7 @@ use core::{
     fmt,
     mem::{self, ManuallyDrop},
     num::{NonZeroU32, NonZeroU64},
+    ops::Range,
 };
 
 use arrayvec::ArrayVec;
@@ -32,9 +33,9 @@ use crate::{
     },
     command, conv,
     device::{
-        bgl, create_validator, life::WaitIdleError, map_buffer, stage_compiler::StageCompiler,
-        AttachmentData, BufferMapPendingClosure, DeviceLostInvocation, MapMode,
-        MissingDownlevelFlags, MissingFeatures, RenderPassContext,
+        bgl, create_validator, life::WaitIdleError, stage_compiler::StageCompiler, AttachmentData,
+        BufferMapPendingClosure, DeviceLostInvocation, MapMode, MissingDownlevelFlags,
+        MissingFeatures, RenderPassContext,
     },
     error::ErrorSink,
     hal_label,
@@ -1378,6 +1379,18 @@ impl Device {
 
         debug_assert!(final_size >= padded_size);
 
+        let creation_mapping = if desc.usage.contains(wgt::BufferUsages::MAP_WRITE) {
+            match self.init_mappable_buffer(&*buffer, desc, tail_start..final_size) {
+                Ok(mapping) => mapping,
+                Err(e) => {
+                    unsafe { self.raw().destroy_buffer(buffer) };
+                    return Err(self.handle_hal_error(e).into());
+                }
+            }
+        } else {
+            None
+        };
+
         let timestamp_normalization_bind_group = Snatchable::new(unsafe {
             // SAFETY: The size passed here must be 4B aligned, >= the application size, and
             // <= the buffer size.
@@ -1420,39 +1433,11 @@ impl Device {
 
         let buffer = Arc::new(buffer);
 
-        let init_buffer_tail = |buffer, snatch_guard| {
-            let mapping = map_buffer(
-                buffer,
-                tail_start,
-                final_size - tail_start,
-                MapMode::Write,
-                snatch_guard,
-            )?;
-            let raw = buffer
-                .raw(snatch_guard)
-                .expect("newly-created buffer cannot be destroyed");
-            unsafe {
-                // SAFETY: The buffer tail is valid and aligned.
-                mapping
-                    .ptr
-                    .write_bytes(0, (final_size - tail_start) as usize);
-                if !mapping.is_coherent {
-                    #[allow(clippy::single_range_in_vec_init)]
-                    self.raw()
-                        .flush_mapped_ranges(raw, &[tail_start..final_size]);
-                }
-                self.raw().unmap_buffer(raw);
-            }
-            Ok::<_, resource::CreateBufferError>(())
-        };
-
         let buffer_use = if !desc.mapped_at_creation {
             if tail_start == final_size {
                 // No tail init necessary
             } else if desc.usage.contains(wgt::BufferUsages::MAP_WRITE) {
-                // Tail init by mapping
-                let snatch_guard = self.snatchable_lock.read();
-                init_buffer_tail(&buffer, &snatch_guard)?;
+                // Tail is already zeroed by mapping
             } else if let Some(queue) = self.get_queue() {
                 // Schedule tail init in pending writes
                 let snatch_guard = self.snatchable_lock.read();
@@ -1472,24 +1457,10 @@ impl Device {
                 // Queue is gone, buffer will not be used.
             }
             wgt::BufferUses::empty()
-        } else if desc.usage.contains(wgt::BufferUsages::MAP_WRITE) {
-            // Mapped-at-creation with MAP_WRITE. Tail init by mapping, then map the
-            // application-visible portion of the buffer. Don't do both in the same
-            // mapping, because the application shouldn't see the tail.
-            let snatch_guard = self.snatchable_lock.read();
-            if tail_start != final_size {
-                init_buffer_tail(&buffer, &snatch_guard)?;
-            }
+        } else if let Some(mapping) = creation_mapping {
+            // Mapped-at-creation with MAP_WRITE, already mapped and zeroed.
             let map_size = buffer.size;
-            let mapping = if map_size == 0 {
-                hal::BufferMapping {
-                    ptr: core::ptr::NonNull::dangling(),
-                    is_coherent: true,
-                }
-            } else {
-                map_buffer(&buffer, 0, map_size, MapMode::Write, &snatch_guard)?
-            };
-            drop(snatch_guard);
+            buffer.initialization_status.write().drain(0..map_size);
             *buffer.map_state.write() = resource::BufferMapState::Active {
                 mapping,
                 range: 0..map_size,
@@ -1524,6 +1495,49 @@ impl Device {
             .insert_single(&buffer, buffer_use);
 
         Ok(buffer)
+    }
+
+    /// Zeroes the `tail` of a new `MAP_WRITE` buffer, which the application does not see. If the
+    /// buffer is created mapped, also maps and zeroes the rest, and returns the mapping.
+    ///
+    /// Mapping and zeroing a large buffer take tens of milliseconds. Doing it on the raw buffer,
+    /// which no other thread can have yet, needs no snatch lock, so it does not hold up a thread
+    /// that needs the lock exclusively, such as one presenting a surface.
+    fn init_mappable_buffer(
+        &self,
+        raw: &dyn hal::DynBuffer,
+        desc: &resource::BufferDescriptor,
+        tail: Range<wgt::BufferAddress>,
+    ) -> Result<Option<hal::BufferMapping>, hal::DeviceError> {
+        // The tail has a mapping of its own, so the application's does not cover it. It ends
+        // before the application's begins, as OpenGL maps a buffer only once at a time.
+        if !tail.is_empty() {
+            unsafe {
+                let mapping = self.raw().map_buffer(raw, tail.clone())?;
+                // SAFETY: The mapping covers the tail.
+                mapping.ptr.write_bytes(0, (tail.end - tail.start) as usize);
+                if !mapping.is_coherent {
+                    #[allow(clippy::single_range_in_vec_init)]
+                    self.raw().flush_mapped_ranges(raw, &[tail]);
+                }
+                self.raw().unmap_buffer(raw);
+            }
+        }
+
+        if !desc.mapped_at_creation {
+            return Ok(None);
+        }
+        if desc.size == 0 {
+            return Ok(Some(hal::BufferMapping {
+                ptr: core::ptr::NonNull::dangling(),
+                is_coherent: true,
+            }));
+        }
+
+        let mapping = unsafe { self.raw().map_buffer(raw, 0..desc.size) }?;
+        // SAFETY: The mapping covers `desc.size` bytes.
+        unsafe { mapping.ptr.write_bytes(0, desc.size as usize) };
+        Ok(Some(mapping))
     }
 
     pub fn create_buffer(self: &Arc<Self>, desc: &resource::BufferDescriptor) -> Arc<Buffer> {
