@@ -31,9 +31,9 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 
 use crate::{
     arena::Handle,
+    back::argument_sources::{ArgumentSources, Caller},
     proc::index::{BoundsCheckPolicies, BoundsCheckPolicy},
-    valid, AddressSpace, Block, Expression, FastHashMap, Function, Module, Statement,
-    StorageAccess, TypeInner,
+    valid, AddressSpace, Expression, Function, Module, StorageAccess, TypeInner,
 };
 
 /// The memory a reference in place of a value points into, displayed as the qualifiers it is declared with.
@@ -67,8 +67,7 @@ impl Display for ReadOnlySpace {
 /// The function arguments declared as references: those every call passes a value of one read-only space.
 #[derive(Default)]
 pub(super) struct ReadOnlyArguments {
-    /// The space each called function's argument takes, none where its calls disagree or one passes a copy.
-    spaces: FastHashMap<(Handle<Function>, u32), Option<ReadOnlySpace>>,
+    spaces: ArgumentSources<ReadOnlySpace>,
     /// Whether an access out of bounds reads zero, which leaves a load no place to refer to.
     is_zeroing: bool,
 }
@@ -79,127 +78,61 @@ impl ReadOnlyArguments {
         info: &valid::ModuleInfo,
         policies: BoundsCheckPolicies,
     ) -> Self {
-        let mut arguments = Self {
-            is_zeroing: policies.contains(BoundsCheckPolicy::ReadZeroSkipWrite),
-            ..Self::default()
-        };
+        let is_zeroing = policies.contains(BoundsCheckPolicy::ReadZeroSkipWrite);
 
-        for (index, entry_point) in module.entry_points.iter().enumerate() {
-            let function = &entry_point.function;
-
-            arguments.add_calls(
-                module,
-                function,
-                info.get_entry_point(index),
-                None,
-                &function.body,
-            );
+        if is_zeroing {
+            return Self {
+                is_zeroing,
+                ..Self::default()
+            };
         }
 
-        // A function stands after those it calls, so in reverse every call to it is read before its own calls are.
-        for (handle, function) in module.functions.iter().rev() {
-            arguments.add_calls(
-                module,
-                function,
-                &info[handle],
-                Some(handle),
-                &function.body,
-            );
+        Self {
+            spaces: ArgumentSources::new(module, info, find_space),
+            is_zeroing,
         }
-
-        arguments
     }
 
     /// The space of the argument `index` of `function`, where it is declared as a reference.
     pub(super) fn get(&self, function: Handle<Function>, index: u32) -> Option<ReadOnlySpace> {
-        self.spaces.get(&(function, index)).copied().flatten()
+        self.spaces.get(function, index)
     }
 
-    /// The space the value of `expression` lies in, where the generated code refers to it there. `origin` is none in an
-    /// entry point.
+    /// The space the value of `expression` lies in, where the generated code refers to it there.
     pub(super) fn find_space(
         &self,
-        module: &Module,
-        function: &Function,
-        info: &valid::FunctionInfo,
-        origin: Option<Handle<Function>>,
+        caller: Caller<'_>,
         expression: Handle<Expression>,
     ) -> Option<ReadOnlySpace> {
-        let resolve = |handle: Handle<Expression>| info[handle].ty.inner_with(&module.types);
-
-        if self.is_zeroing
-            || !matches!(
-                *resolve(expression),
-                TypeInner::Struct { .. } | TypeInner::Array { .. }
-            )
-        {
+        if self.is_zeroing {
             return None;
         }
 
-        match function.expressions[expression] {
-            Expression::Load { pointer } => ReadOnlySpace::new(resolve(pointer).pointer_space()?),
-            Expression::Access { base, .. } | Expression::AccessIndex { base, .. } => {
-                self.find_space(module, function, info, origin, base)
-            }
-            Expression::FunctionArgument(index) => self.get(origin?, index),
-            _ => None,
-        }
+        find_space(&self.spaces, caller, expression)
+    }
+}
+
+fn find_space(
+    spaces: &ArgumentSources<ReadOnlySpace>,
+    caller: Caller<'_>,
+    expression: Handle<Expression>,
+) -> Option<ReadOnlySpace> {
+    let resolve =
+        |handle: Handle<Expression>| caller.info[handle].ty.inner_with(&caller.module.types);
+
+    if !matches!(
+        *resolve(expression),
+        TypeInner::Struct { .. } | TypeInner::Array { .. }
+    ) {
+        return None;
     }
 
-    fn add_calls(
-        &mut self,
-        module: &Module,
-        function: &Function,
-        info: &valid::FunctionInfo,
-        origin: Option<Handle<Function>>,
-        block: &Block,
-    ) {
-        for statement in block {
-            match *statement {
-                Statement::Call {
-                    function: callee,
-                    ref arguments,
-                    ..
-                } => {
-                    for (index, &argument) in arguments.iter().enumerate() {
-                        let space = self.find_space(module, function, info, origin, argument);
-
-                        self.spaces
-                            .entry((callee, index as u32))
-                            .and_modify(|known| {
-                                if *known != space {
-                                    *known = None;
-                                }
-                            })
-                            .or_insert(space);
-                    }
-                }
-                Statement::Block(ref block) => {
-                    self.add_calls(module, function, info, origin, block)
-                }
-                Statement::If {
-                    ref accept,
-                    ref reject,
-                    ..
-                } => {
-                    self.add_calls(module, function, info, origin, accept);
-                    self.add_calls(module, function, info, origin, reject);
-                }
-                Statement::Switch { ref cases, .. } => {
-                    for case in cases {
-                        self.add_calls(module, function, info, origin, &case.body);
-                    }
-                }
-                Statement::Loop {
-                    ref body,
-                    ref continuing,
-                    ..
-                } => {
-                    self.add_calls(module, function, info, origin, body);
-                    self.add_calls(module, function, info, origin, continuing);
-                }
-                _ => {}
-            }
+    match caller.function.expressions[expression] {
+        Expression::Load { pointer } => ReadOnlySpace::new(resolve(pointer).pointer_space()?),
+        Expression::Access { base, .. } | Expression::AccessIndex { base, .. } => {
+            find_space(spaces, caller, base)
         }
+        Expression::FunctionArgument(index) => spaces.get(caller.handle?, index),
+        _ => None,
     }
 }

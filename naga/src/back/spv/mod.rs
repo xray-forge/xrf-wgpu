@@ -105,6 +105,7 @@ mod instructions;
 mod layout;
 mod mesh_shader;
 mod ray;
+mod read_only;
 mod reclaimable;
 mod selection;
 mod subgroup;
@@ -262,6 +263,10 @@ struct Function {
     ///
     /// [`parameters`]: Function::parameters
     parameter_offsets: Vec<u32>,
+    /// The global variable each Naga function argument is indexed in, where it
+    /// always holds that variable's value. Empty in an entry point. See
+    /// [`read_only`] for details.
+    argument_globals: Vec<Option<Handle<crate::GlobalVariable>>>,
     variables: crate::FastHashMap<Handle<crate::LocalVariable>, LocalVariable>,
     /// Map from a local variable that is a ray query to its u32 tracker.
     ray_query_initialization_tracker_variables:
@@ -324,6 +329,12 @@ impl Function {
             label_id: block.label_id,
             body: block.body,
         })
+    }
+
+    /// The global variable to index the Naga function argument `index` in, if
+    /// any. See [`read_only`] for details.
+    fn argument_global(&self, index: u32) -> Option<Handle<crate::GlobalVariable>> {
+        self.argument_globals.get(index as usize).copied().flatten()
     }
 
     fn parameter_id(&self, index: u32) -> Word {
@@ -1091,6 +1102,8 @@ pub struct Writer {
     global_variables: HandleVec<crate::GlobalVariable, GlobalVariable>,
     external_textures: crate::FastHashMap<Handle<crate::GlobalVariable>, ExternalTexture>,
     std140_compat_uniform_types: crate::FastHashMap<Handle<crate::Type>, Std140CompatTypeInfo>,
+    /// See [`read_only`] for details.
+    read_only_arguments: read_only::ReadOnlyArguments,
     fake_missing_bindings: bool,
     binding_map: BindingMap,
 

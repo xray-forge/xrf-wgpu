@@ -7,6 +7,7 @@ use spirv::Word;
 use super::{
     block::DebugInfoInner,
     helpers::{contains_builtin, global_needs_wrapper, map_storage_class},
+    read_only::{find_read_only_arguments, ReadOnlyArguments},
     Block, BlockContext, CachedConstant, CachedExpressions, CooperativeType, DebugInfo,
     EntryPointContext, Error, ExternalTexture, Function, FunctionArgument, GlobalVariable,
     IdGenerator, Instruction, LocalImageType, LocalType, LocalVariable, LogicalLayout,
@@ -111,6 +112,7 @@ impl Writer {
             global_variables: HandleVec::new(),
             external_textures: crate::FastHashMap::default(),
             std140_compat_uniform_types: crate::FastHashMap::default(),
+            read_only_arguments: ReadOnlyArguments::default(),
             fake_missing_bindings: options.fake_missing_bindings,
             binding_map: options.binding_map.clone(),
             saved_cached: CachedExpressions::default(),
@@ -212,6 +214,7 @@ impl Writer {
             global_variables: take(&mut self.global_variables).reclaim(),
             external_textures: take(&mut self.external_textures).reclaim(),
             std140_compat_uniform_types: take(&mut self.std140_compat_uniform_types).reclaim(),
+            read_only_arguments: ReadOnlyArguments::default(),
             saved_cached: take(&mut self.saved_cached).reclaim(),
             temp_list: take(&mut self.temp_list).reclaim(),
             ray_query_functions: take(&mut self.ray_query_functions).reclaim(),
@@ -1454,18 +1457,46 @@ impl Writer {
         Ok(gv)
     }
 
+    /// The global variable to index each of a function's arguments in, if any.
+    /// See [`super::read_only`] for details.
+    fn find_argument_globals(
+        &self,
+        handle: Handle<crate::Function>,
+        ir_function: &crate::Function,
+        ir_module: &crate::Module,
+    ) -> Vec<Option<Handle<crate::GlobalVariable>>> {
+        (0..ir_function.arguments.len() as u32)
+            .map(|index| {
+                self.read_only_arguments
+                    .get(handle, index)
+                    .filter(|&global| {
+                        // A variable the written entry point doesn't use is not declared, and one laid out for std140
+                        // holds a value of another type.
+                        self.global_variables[global].var_id != 0
+                            && !self
+                                .std140_compat_uniform_types
+                                .contains_key(&ir_module.global_variables[global].ty)
+                    })
+            })
+            .collect()
+    }
+
     fn write_function(
         &mut self,
         ir_function: &crate::Function,
         info: &FunctionInfo,
         ir_module: &crate::Module,
+        argument_globals: Vec<Option<Handle<crate::GlobalVariable>>>,
         mut interface: Option<FunctionInterface>,
         debug_info: &Option<DebugInfoInner>,
     ) -> Result<Word, Error> {
         self.write_wrapped_functions(ir_function, info, ir_module)?;
 
         log::trace!("Generating code for {:?}", ir_function.name);
-        let mut function = Function::default();
+        let mut function = Function {
+            argument_globals,
+            ..Function::default()
+        };
 
         let prelude_id = self.id_gen.next();
         let mut prelude = Block::new(prelude_id);
@@ -1818,7 +1849,7 @@ impl Writer {
             external_texture.reset_for_function();
         }
         for (handle, var) in ir_module.global_variables.iter() {
-            if info[handle].is_empty() {
+            if info[handle].is_empty() && !function.argument_globals.contains(&Some(handle)) {
                 continue;
             }
 
@@ -2105,6 +2136,7 @@ impl Writer {
             &entry_point.function,
             info,
             ir_module,
+            Vec::new(),
             Some(FunctionInterface {
                 varying_ids: &mut interface_ids,
                 stage: entry_point.stage,
@@ -4309,6 +4341,8 @@ impl Writer {
             }
         }
 
+        self.read_only_arguments = find_read_only_arguments(ir_module, mod_info);
+
         // write all functions
         for (handle, ir_function) in ir_module.functions.iter() {
             let info = &mod_info[handle];
@@ -4335,7 +4369,15 @@ impl Writer {
                     continue;
                 }
             }
-            let id = self.write_function(ir_function, info, ir_module, None, &debug_info_inner)?;
+            let argument_globals = self.find_argument_globals(handle, ir_function, ir_module);
+            let id = self.write_function(
+                ir_function,
+                info,
+                ir_module,
+                argument_globals,
+                None,
+                &debug_info_inner,
+            )?;
             self.lookup_function.insert(handle, id);
         }
 

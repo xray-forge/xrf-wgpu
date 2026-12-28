@@ -8,9 +8,9 @@ use arrayvec::ArrayVec;
 use spirv::Word;
 
 use super::{
-    helpers::map_storage_class, index::BoundsCheckResult, selection::Selection, Block,
-    BlockContext, Dimension, Error, IdGenerator, Instruction, LocalType, LookupType, NumericType,
-    ResultMember, WrappedFunction, Writer, WriterFlags,
+    helpers::map_storage_class, index::BoundsCheckResult, read_only::is_read_only,
+    selection::Selection, Block, BlockContext, Dimension, Error, IdGenerator, Instruction,
+    LocalType, LookupType, NumericType, ResultMember, WrappedFunction, Writer, WriterFlags,
 };
 use crate::{
     arena::Handle, back::spv::helpers::is_uniform_matcx2_struct_member_access,
@@ -915,14 +915,17 @@ impl BlockContext<'_> {
                             GuardedIndex::Expression(_) => {
                                 // We are subscripting an array or matrix that is not
                                 // behind a pointer, using an index computed at runtime.
-                                // SPIR-V has no instructions that do this, so the best we
-                                // can do is spill the value to a new temporary variable,
-                                // at which point we can get a pointer to that and just
-                                // use `OpAccessChain` in the usual way.
-                                self.spill_to_internal_variable(base, block);
+                                // SPIR-V has no instructions that do this. If the value was
+                                // loaded from memory nothing writes, we can index it there.
+                                // Otherwise the best we can do is spill the value to a new
+                                // temporary variable, at which point we can get a pointer to
+                                // that and just use `OpAccessChain` in the usual way.
+                                if self.find_read_only_class(base).is_none() {
+                                    self.spill_to_internal_variable(base, block);
+                                }
 
-                                // Since the base was spilled, mark this access to it as
-                                // spilled, too.
+                                // Since the base is behind a pointer now, mark this access
+                                // to it as spilled, too.
                                 self.function.spilled_accesses.insert(expr_handle);
                                 self.maybe_access_spilled_composite(
                                     expr_handle,
@@ -2758,8 +2761,13 @@ impl BlockContext<'_> {
                     break local_var.id;
                 }
                 crate::Expression::FunctionArgument(index) => {
-                    break self.function.parameter_id(index);
+                    break match self.function.argument_global(index) {
+                        Some(global) => self.writer.global_variables[global].access_id,
+                        None => self.function.parameter_id(index),
+                    };
                 }
+                // A value indexed in the read-only memory it was loaded from.
+                crate::Expression::Load { pointer } => pointer,
                 ref other => unimplemented!("Unexpected pointer expression {:?}", other),
             }
         };
@@ -3028,6 +3036,39 @@ impl BlockContext<'_> {
         }
     }
 
+    /// The storage class of the read-only memory the value of `expr_handle`
+    /// lies in, if it can be indexed there. See [`super::read_only`] for details.
+    fn find_read_only_class(
+        &self,
+        mut expr_handle: Handle<crate::Expression>,
+    ) -> Option<spirv::StorageClass> {
+        loop {
+            expr_handle = match self.ir_function.expressions[expr_handle] {
+                crate::Expression::Access { base, .. }
+                | crate::Expression::AccessIndex { base, .. } => base,
+                crate::Expression::FunctionArgument(index) => {
+                    let global = self.function.argument_global(index)?;
+
+                    return Some(map_storage_class(
+                        self.ir_module.global_variables[global].space,
+                    ));
+                }
+                crate::Expression::Load { pointer } => {
+                    return match *self.fun_info[pointer].ty.inner_with(&self.ir_module.types) {
+                        crate::TypeInner::Pointer { base, space }
+                            if is_read_only(space)
+                                && !self.writer.std140_compat_uniform_types.contains_key(&base) =>
+                        {
+                            Some(map_storage_class(space))
+                        }
+                        _ => None,
+                    };
+                }
+                _ => return None,
+            };
+        }
+    }
+
     fn spill_to_internal_variable(&mut self, base: Handle<crate::Expression>, block: &mut Block) {
         use indexmap::map::Entry;
 
@@ -3117,11 +3158,15 @@ impl BlockContext<'_> {
             // There are other expressions that are going to expect this
             // expression's value to be cached, not just other `Access` or
             // `AccessIndex` expressions. We must actually perform the
-            // access on the spill variable now.
+            // access on the spill variable, or on the read-only memory the
+            // value lies in, now.
+            let class = self
+                .find_read_only_class(access)
+                .unwrap_or(spirv::StorageClass::Function);
             self.write_checked_load(
                 access,
                 block,
-                AccessTypeAdjustment::IntroducePointer(spirv::StorageClass::Function),
+                AccessTypeAdjustment::IntroducePointer(class),
                 result_type_id,
             )
         }

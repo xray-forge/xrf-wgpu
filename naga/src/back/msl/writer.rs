@@ -22,7 +22,9 @@ use super::{
 use crate::{
     arena::{Handle, HandleSet},
     back::{
-        self, get_entry_points,
+        self,
+        argument_sources::Caller,
+        get_entry_points,
         msl::{mesh_shader::NestedFunctionInfo, BackendResult, EntryPointArgument},
         Baked,
     },
@@ -889,12 +891,16 @@ impl<'a> ExpressionContext<'a> {
         &self,
         handle: Handle<crate::Expression>,
     ) -> Option<ReadOnlySpace> {
-        let origin = match self.origin {
-            FunctionOrigin::Handle(function) => Some(function),
-            FunctionOrigin::EntryPoint(_) => None,
+        let caller = Caller {
+            module: self.module,
+            function: self.function,
+            info: self.info,
+            handle: match self.origin {
+                FunctionOrigin::Handle(function) => Some(function),
+                FunctionOrigin::EntryPoint(_) => None,
+            },
         };
-        self.read_only_arguments
-            .find_space(self.module, self.function, self.info, origin, handle)
+        self.read_only_arguments.find_space(caller, handle)
     }
 
     fn resolve_type(&self, handle: Handle<crate::Expression>) -> &'a crate::TypeInner {

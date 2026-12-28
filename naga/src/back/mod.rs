@@ -26,6 +26,8 @@ pub mod wgsl;
 
 pub mod pipeline_constants;
 
+#[cfg(any(msl_out, spv_out))]
+mod argument_sources;
 #[cfg(any(hlsl_out, glsl_out))]
 mod continue_forward;
 
