@@ -145,13 +145,12 @@ pub enum WaitIdleError {
 }
 
 impl WaitIdleError {
-    pub fn to_poll_error(&self) -> Option<wgt::PollError> {
-        match self {
-            WaitIdleError::Timeout => Some(wgt::PollError::Timeout),
-            &WaitIdleError::WrongSubmissionIndex(a, b) => {
-                Some(wgt::PollError::WrongSubmissionIndex(a, b))
-            }
-            _ => None,
+    pub fn to_poll_error(&self) -> wgt::PollError {
+        match *self {
+            WaitIdleError::Timeout => wgt::PollError::Timeout,
+            WaitIdleError::WrongSubmissionIndex(a, b) => wgt::PollError::WrongSubmissionIndex(a, b),
+            // Every device error a poll meets loses the device.
+            WaitIdleError::Device(_) => wgt::PollError::DeviceLost,
         }
     }
 }
