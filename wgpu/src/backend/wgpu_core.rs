@@ -2497,25 +2497,24 @@ impl dispatch::CommandEncoderInterface for CoreCommandEncoder {
                 .map(|instance: &Option<crate::TlasInstance>| {
                     instance
                         .as_ref()
-                        .map(|instance| wgc::ray_tracing::ArcTlasInstance {
-                            blas: instance.blas.as_core().wgpu_blas.clone(),
-                            transform: instance.transform,
+                        .map(|instance| wgc::ray_tracing::TlasInstance {
+                            blas: &instance.blas.as_core().wgpu_blas,
+                            transform: &instance.transform,
                             custom_data: instance.custom_data,
                             mask: instance.mask,
                             intersection_index: instance.intersection_index,
                             flags: instance.flags,
                         })
-                })
-                .collect();
-            wgc::ray_tracing::ArcTlasPackage {
+                });
+            wgc::ray_tracing::TlasPackage {
                 tlas: e.inner.as_core().wgpu_tlas.clone(),
-                instances,
+                instances: Box::new(instances),
                 lowest_unmodified: e.lowest_unmodified,
             }
         });
 
         self.wgpu_command_encoder
-            .build_acceleration_structures(blas, tlas.collect())
+            .build_acceleration_structures(blas, tlas)
     }
 
     fn transition_resources<'a>(

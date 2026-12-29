@@ -420,8 +420,9 @@ impl IntoTrace for crate::ray_tracing::OwnedTlasPackage<ArcReferences> {
             tlas: self.tlas.into_trace(),
             instances: self
                 .instances
-                .into_iter()
-                .map(|opt| opt.map(|inst| inst.into_trace()))
+                .instances()
+                .iter()
+                .map(|instance| Some(instance.clone().into_trace()))
                 .collect(),
             lowest_unmodified: self.lowest_unmodified,
         }

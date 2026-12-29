@@ -21,6 +21,7 @@ mod pipelines;
 mod ray_query;
 mod scene;
 mod shader;
+mod tlas_rebuild;
 mod trace_rays_indirect;
 
 pub fn all_tests(tests: &mut Vec<wgpu_test::GpuTestInitializer>) {
@@ -32,6 +33,7 @@ pub fn all_tests(tests: &mut Vec<wgpu_test::GpuTestInitializer>) {
     limits::all_tests(tests);
     scene::all_tests(tests);
     shader::all_tests(tests);
+    tlas_rebuild::all_tests(tests);
     pipelines::all_tests(tests);
     trace_rays_indirect::all_tests(tests);
     ray_query::all_tests(tests);

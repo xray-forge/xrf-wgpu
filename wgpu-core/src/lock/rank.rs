@@ -192,6 +192,7 @@ define_lock_ranks! {
         DEVICE_TRACE,
         DEVICE_USAGE_SCOPES,
         SHARED_TRACKER_INDEX_ALLOCATOR_INNER,
+        TLAS_INSTANCES,
     }
     rank QUEUE_PENDING_WRITES "Queue::pending_writes" followed by {
         BUFFER_MAP_STATE,
@@ -237,8 +238,15 @@ define_lock_ranks! {
     rank TLAS_BUILT_INDEX "Tlas::built_index" followed by {
         TLAS_DEPENDENCIES,
     }
+    // Replacing either list of a TLAS may drop the last reference to a BLAS.
     rank TLAS_DEPENDENCIES "Tlas::dependencies" followed by {
         BLAS_BUILT_INDEX,
+        DEVICE_TRACE,
+        SHARED_TRACKER_INDEX_ALLOCATOR_INNER,
+    }
+    rank TLAS_INSTANCES "Tlas::instances" followed by {
+        DEVICE_TRACE,
+        SHARED_TRACKER_INDEX_ALLOCATOR_INNER,
     }
 
     // Leaf ranks reachable from the graph above, alphabetical.

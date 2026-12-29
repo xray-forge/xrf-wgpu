@@ -24,6 +24,8 @@ pub trait ReferenceType {
     type RayTracingPipeline: Clone + core::fmt::Debug;
     type Blas: Clone + core::fmt::Debug;
     type Tlas: Clone + core::fmt::Debug;
+    /// Instances a TLAS is built from.
+    type TlasInstances: Clone + core::fmt::Debug;
 }
 
 /// Reference wgpu objects via the integer value of pointers.
@@ -55,6 +57,7 @@ impl ReferenceType for PointerReferences {
     type RayTracingPipeline = crate::id::PointerId<crate::id::markers::RayTracingPipeline>;
     type Blas = crate::id::PointerId<crate::id::markers::Blas>;
     type Tlas = crate::id::PointerId<crate::id::markers::Tlas>;
+    type TlasInstances = Vec<Option<crate::ray_tracing::OwnedTlasInstance<Self>>>;
 }
 
 impl ReferenceType for ArcReferences {
@@ -71,6 +74,7 @@ impl ReferenceType for ArcReferences {
     type RayTracingPipeline = Arc<crate::ray_tracing_pipeline::RayTracingPipeline>;
     type Blas = Arc<crate::resource::Blas>;
     type Tlas = Arc<crate::resource::Tlas>;
+    type TlasInstances = Arc<crate::ray_tracing::TlasInstanceList>;
 }
 
 #[cfg(feature = "serde")]
@@ -91,6 +95,7 @@ attribute_alias! {
           R::RayTracingPipeline: serde::Serialize + for<'d> serde::Deserialize<'d>,\
           R::Blas: serde::Serialize + for<'d> serde::Deserialize<'d>,\
           R::Tlas: serde::Serialize + for<'d> serde::Deserialize<'d>,\
+          R::TlasInstances: serde::Serialize + for<'d> serde::Deserialize<'d>,\
           wgt::BufferTransition<R::Buffer>: serde::Serialize + for<'d> serde::Deserialize<'d>,\
           wgt::TextureTransition<R::Texture>: serde::Serialize + for<'d> serde::Deserialize<'d>"
     )];

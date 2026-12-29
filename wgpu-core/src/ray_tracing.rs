@@ -4,9 +4,11 @@
 // - no forced rebuilt (build mode deduction)
 // - lazy instance buffer allocation
 // - maybe share scratch and instance staging buffer allocation
-// - partial instance buffer uploads (api surface already designed with this in mind)
+// - partial instance buffer uploads (instances are already packed only where they changed)
 // - Batch BLAS read-backs (if it shows up in performance).
 // - ([non performance] extract function in build (rust function extraction with guards is a pain))
+
+mod tlas_instance_list;
 
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 
@@ -18,6 +20,7 @@ use wgt::{
     AccelerationStructureGeometryFlags, BufferAddress, IndexFormat, VertexFormat,
 };
 
+pub use self::tlas_instance_list::TlasInstanceList;
 #[cfg(feature = "serde")]
 use crate::command::serde_object_reference_struct;
 use crate::{
@@ -336,24 +339,48 @@ pub struct TlasBuildEntry<Tlas = Arc<resource::Tlas>, Buffer = Arc<resource::Buf
 }
 
 #[derive(Debug)]
-pub struct TlasInstance<'a, Blas = Arc<resource::Blas>> {
-    pub blas: Blas,
+pub struct TlasInstance<'a> {
+    pub blas: &'a Arc<Blas>,
     pub transform: &'a [f32; 12],
     pub custom_data: u32,
     pub mask: u8,
     pub intersection_index: u32,
+    pub flags: wgt::AccelerationStructureInstanceFlags,
 }
 
-pub struct TlasPackage<'a, Tlas = Arc<resource::Tlas>, Blas = Arc<resource::Blas>> {
-    pub tlas: Tlas,
-    pub instances: Box<dyn Iterator<Item = Option<TlasInstance<'a, Blas>>> + 'a>,
+impl TlasInstance<'_> {
+    /// Returns whether `held` is this instance, down to the very same [`Blas`].
+    pub(crate) fn is_same(&self, held: &ArcTlasInstance) -> bool {
+        Arc::ptr_eq(self.blas, &held.blas)
+            && *self.transform == held.transform
+            && self.custom_data == held.custom_data
+            && self.mask == held.mask
+            && self.intersection_index == held.intersection_index
+            && self.flags == held.flags
+    }
+
+    pub(crate) fn to_arc(&self) -> ArcTlasInstance {
+        ArcTlasInstance {
+            blas: self.blas.clone(),
+            transform: *self.transform,
+            custom_data: self.custom_data,
+            mask: self.mask,
+            intersection_index: self.intersection_index,
+            flags: self.flags,
+        }
+    }
+}
+
+pub struct TlasPackage<'a> {
+    pub tlas: Arc<Tlas>,
+    pub instances: Box<dyn Iterator<Item = Option<TlasInstance<'a>>> + 'a>,
     pub lowest_unmodified: u32,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct TlasBuild {
     pub tlas: Arc<Tlas>,
-    pub dependencies: Vec<Arc<Blas>>,
+    pub dependencies: Arc<Vec<Arc<Blas>>>,
     pub max_intersection_idx: Option<u32>,
     pub required_intersection_types: Vec<resource::TlasIntersectionType>,
 }
@@ -442,7 +469,11 @@ pub struct OwnedBlasBuildEntry<R: ReferenceType> {
 pub type ArcBlasBuildEntry = OwnedBlasBuildEntry<ArcReferences>;
 
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", apply(serde_object_reference_struct))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound = "R::Blas: serde::Serialize + for<'d> serde::Deserialize<'d>")
+)]
 pub struct OwnedTlasInstance<R: ReferenceType> {
     pub blas: R::Blas,
     pub transform: [f32; 12],
@@ -454,15 +485,57 @@ pub struct OwnedTlasInstance<R: ReferenceType> {
 
 pub type ArcTlasInstance = OwnedTlasInstance<ArcReferences>;
 
+impl ArcTlasInstance {
+    pub fn as_borrowed(&self) -> TlasInstance<'_> {
+        TlasInstance {
+            blas: &self.blas,
+            transform: &self.transform,
+            custom_data: self.custom_data,
+            mask: self.mask,
+            intersection_index: self.intersection_index,
+            flags: self.flags,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", apply(serde_object_reference_struct))]
 pub struct OwnedTlasPackage<R: ReferenceType> {
     pub tlas: R::Tlas,
-    pub instances: Vec<Option<OwnedTlasInstance<R>>>,
+    pub instances: R::TlasInstances,
     pub lowest_unmodified: u32,
 }
 
 pub type ArcTlasPackage = OwnedTlasPackage<ArcReferences>;
+
+impl ArcTlasPackage {
+    /// Lists the instances of `package`, packing only those that differ from the last build of its
+    /// [`Tlas`].
+    pub fn new(package: TlasPackage<'_>) -> Result<Self, BuildAccelerationStructureError> {
+        let TlasPackage {
+            tlas,
+            instances,
+            lowest_unmodified,
+        } = package;
+
+        tlas.check_is_valid()?;
+
+        let mut held = tlas.instances.lock();
+
+        // Copied first while a build that is not yet encoded still holds it.
+        Arc::make_mut(&mut held).update(&tlas, instances)?;
+
+        let instances = held.clone();
+
+        drop(held);
+
+        Ok(Self {
+            tlas,
+            instances,
+            lowest_unmodified,
+        })
+    }
+}
 
 /// [`BlasTriangleGeometry`], without the resources.
 #[derive(Debug, Clone)]

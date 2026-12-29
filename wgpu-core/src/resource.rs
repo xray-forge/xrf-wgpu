@@ -33,7 +33,7 @@ use crate::{
     hal_label,
     init_tracker::{BufferInitTracker, TextureInitTracker},
     lock::{rank, Mutex, MutexGuard, RwLock},
-    ray_tracing::{BlasCompactReadyPendingClosure, BlasPrepareCompactError},
+    ray_tracing::{BlasCompactReadyPendingClosure, BlasPrepareCompactError, TlasInstanceList},
     resource_log,
     snatch::{SnatchGuard, Snatchable},
     timestamp_normalization::TimestampNormalizationBindGroup,
@@ -1561,6 +1561,25 @@ impl StagingBuffer {
                 data.as_ptr(),
                 self.ptr.as_ptr(),
                 self.size.get() as usize,
+            );
+        }
+    }
+
+    /// Write `data` to the staging buffer, `offset` bytes from its start.
+    ///
+    /// # Panics
+    ///
+    /// If `data` reaches past the end of the staging buffer.
+    pub(crate) fn write_at(&mut self, offset: usize, data: &[u8]) {
+        assert!(offset <= self.size.get() as usize);
+        assert!(data.len() <= self.size.get() as usize - offset);
+        // SAFETY: The asserts ensure the requirements of `add` and
+        // `copy_nonoverlapping` are satisfied.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                data.as_ptr(),
+                self.ptr.as_ptr().add(offset),
+                data.len(),
             );
         }
     }
@@ -3903,7 +3922,9 @@ pub struct Tlas {
     pub(crate) flags: wgt::AccelerationStructureFlags,
     pub(crate) update_mode: wgt::AccelerationStructureUpdateMode,
     pub(crate) built_index: RwLock<Option<NonZeroU64>>,
-    pub(crate) dependencies: RwLock<Vec<Arc<Blas>>>,
+    pub(crate) dependencies: RwLock<Arc<Vec<Arc<Blas>>>>,
+    /// The instances of the last build encoded, which the next one is compared with.
+    pub(crate) instances: Mutex<Arc<TlasInstanceList>>,
     pub(crate) max_intersection_index: RwLock<Option<u32>>,
     /// The `label` from the descriptor used to create the resource.
     pub(crate) label: String,
@@ -3963,7 +3984,8 @@ impl Tlas {
             flags: desc.flags,
             update_mode: desc.update_mode,
             built_index: RwLock::new(rank::TLAS_BUILT_INDEX, None),
-            dependencies: RwLock::new(rank::TLAS_DEPENDENCIES, Vec::new()),
+            dependencies: RwLock::new(rank::TLAS_DEPENDENCIES, Arc::default()),
+            instances: Mutex::new(rank::TLAS_INSTANCES, Arc::default()),
             device,
             max_intersection_index: RwLock::new(rank::TLAS_MAX_INTERSECTION_IDX, None),
             required_intersection_types: RwLock::new(

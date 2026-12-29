@@ -1401,15 +1401,22 @@ impl Player {
         &self,
         package: wgc::ray_tracing::OwnedTlasPackage<PointerReferences>,
     ) -> wgc::ray_tracing::OwnedTlasPackage<ArcReferences> {
-        wgc::ray_tracing::OwnedTlasPackage {
+        let instances: Vec<_> = package
+            .instances
+            .into_iter()
+            .map(|opt| opt.map(|inst| self.resolve_tlas_instance(inst)))
+            .collect();
+
+        wgc::ray_tracing::ArcTlasPackage::new(wgc::ray_tracing::TlasPackage {
             tlas: self.resolve_tlas_id(package.tlas),
-            instances: package
-                .instances
-                .into_iter()
-                .map(|opt| opt.map(|inst| self.resolve_tlas_instance(inst)))
-                .collect(),
+            instances: Box::new(
+                instances
+                    .iter()
+                    .map(|opt| opt.as_ref().map(|inst| inst.as_borrowed())),
+            ),
             lowest_unmodified: package.lowest_unmodified,
-        }
+        })
+        .expect("invalid tlas instances")
     }
 
     // Helper functions for ray tracing structures
